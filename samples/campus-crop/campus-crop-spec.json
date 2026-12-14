@@ -1,0 +1,39 @@
+{
+  "schemaVersion": "0.1",
+  "garment": "hoodie",
+  "styleName": "Campus Crop",
+  "fit": "relaxed",
+  "bodyLength": "cropped",
+  "sleeveLength": "regular",
+  "hood": {
+    "lined": false
+  },
+  "pocket": "none",
+  "ribbing": "standard",
+  "shellFabricId": "cotton-fleece-320",
+  "print": {
+    "method": "none",
+    "description": ""
+  },
+  "colors": [
+    "black"
+  ],
+  "trims": {
+    "drawcord": true,
+    "eyelets": true
+  },
+  "sizes": [
+    "S",
+    "M",
+    "L",
+    "XL"
+  ],
+  "quantityPerSize": {
+    "S": 10,
+    "M": 20,
+    "L": 20,
+    "XL": 10
+  },
+  "seamAllowanceMm": 10,
+  "notes": ""
+}

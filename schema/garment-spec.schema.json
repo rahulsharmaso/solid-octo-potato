@@ -1,0 +1,205 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "0.1"
+    },
+    "garment": {
+      "type": "string",
+      "const": "hoodie"
+    },
+    "styleName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60,
+      "description": "Short style name for the tech pack, e.g. \"Monsoon AOP Hoodie\""
+    },
+    "fit": {
+      "type": "string",
+      "enum": [
+        "slim",
+        "regular",
+        "relaxed",
+        "oversized"
+      ],
+      "description": "Overall body ease. oversized = streetwear drop-shoulder look"
+    },
+    "bodyLength": {
+      "type": "string",
+      "enum": [
+        "cropped",
+        "regular",
+        "long"
+      ],
+      "description": "Body length below the waist"
+    },
+    "sleeveLength": {
+      "type": "string",
+      "enum": [
+        "regular",
+        "long"
+      ],
+      "description": "long = extra stack at the cuff"
+    },
+    "hood": {
+      "type": "object",
+      "properties": {
+        "lined": {
+          "type": "boolean",
+          "description": "Self-lined hood (double layer)"
+        }
+      },
+      "required": [
+        "lined"
+      ],
+      "additionalProperties": false
+    },
+    "pocket": {
+      "type": "string",
+      "enum": [
+        "kangaroo",
+        "none"
+      ]
+    },
+    "ribbing": {
+      "type": "string",
+      "enum": [
+        "narrow",
+        "standard",
+        "wide"
+      ],
+      "description": "Height of waistband and cuff ribbing"
+    },
+    "shellFabricId": {
+      "type": "string",
+      "description": "id from the fabric catalog"
+    },
+    "print": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "enum": [
+            "sublimation-all-over",
+            "screen-print-placement",
+            "none"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Artwork/print brief in words. No logos or trademarks of other brands"
+        }
+      },
+      "required": [
+        "method",
+        "description"
+      ],
+      "additionalProperties": false
+    },
+    "colors": {
+      "maxItems": 8,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 40
+      },
+      "description": "Main colours in plain words or hex"
+    },
+    "trims": {
+      "type": "object",
+      "properties": {
+        "drawcord": {
+          "type": "boolean"
+        },
+        "eyelets": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "drawcord",
+        "eyelets"
+      ],
+      "additionalProperties": false
+    },
+    "sizes": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "S",
+          "M",
+          "L",
+          "XL"
+        ]
+      }
+    },
+    "quantityPerSize": {
+      "type": "object",
+      "properties": {
+        "S": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "M": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "L": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "XL": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "S",
+        "M",
+        "L",
+        "XL"
+      ],
+      "additionalProperties": false,
+      "description": "Production units per size. Zero for sizes not ordered"
+    },
+    "seamAllowanceMm": {
+      "type": "number",
+      "minimum": 5,
+      "maximum": 25,
+      "description": "Seam allowance on all sewn edges, mm. 10 is standard for overlock"
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 600,
+      "description": "Anything the customer said that does not fit a field above"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "garment",
+    "styleName",
+    "fit",
+    "bodyLength",
+    "sleeveLength",
+    "hood",
+    "pocket",
+    "ribbing",
+    "shellFabricId",
+    "print",
+    "colors",
+    "trims",
+    "sizes",
+    "quantityPerSize",
+    "seamAllowanceMm",
+    "notes"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,82 @@
+{
+  "_note": "PLACEHOLDER catalog for the prototype. Prices are rough INR assumptions for costing logic only, NOT supplier quotes. Replace with real supplier catalog data (Phase 3.1) before quoting any customer.",
+  "currency": "INR",
+  "fabrics": [
+    {
+      "id": "poly-fleece-300",
+      "name": "100% polyester brushed fleece, 300 gsm",
+      "composition": "100% polyester",
+      "gsm": 300,
+      "usableWidthMm": 1500,
+      "pricePerMeter": 260,
+      "sublimationOk": true,
+      "role": "shell",
+      "stretch": "low"
+    },
+    {
+      "id": "poly-loopknit-260",
+      "name": "100% polyester loop-knit French terry, 260 gsm",
+      "composition": "100% polyester",
+      "gsm": 260,
+      "usableWidthMm": 1600,
+      "pricePerMeter": 230,
+      "sublimationOk": true,
+      "role": "shell",
+      "stretch": "low"
+    },
+    {
+      "id": "cotton-fleece-320",
+      "name": "Cotton-rich fleece (80/20 cotton/poly), 320 gsm",
+      "composition": "80% cotton, 20% polyester",
+      "gsm": 320,
+      "usableWidthMm": 1800,
+      "pricePerMeter": 340,
+      "sublimationOk": false,
+      "role": "shell",
+      "stretch": "low"
+    },
+    {
+      "id": "poly-jersey-180",
+      "name": "Polyester jersey lining, 180 gsm",
+      "composition": "100% polyester",
+      "gsm": 180,
+      "usableWidthMm": 1600,
+      "pricePerMeter": 150,
+      "sublimationOk": true,
+      "role": "lining",
+      "stretch": "medium"
+    },
+    {
+      "id": "poly-rib-2x2",
+      "name": "2x2 rib, polyester/spandex",
+      "composition": "95% polyester, 5% spandex",
+      "gsm": 280,
+      "usableWidthMm": 1000,
+      "pricePerMeter": 220,
+      "sublimationOk": true,
+      "role": "rib",
+      "stretch": "high"
+    }
+  ],
+  "trims": {
+    "drawcord": { "name": "Flat drawcord 1.2 m", "unitCost": 12 },
+    "eyelets": { "name": "Metal eyelets (pair)", "unitCost": 6 },
+    "mainLabel": { "name": "Woven main label", "unitCost": 5 },
+    "careLabel": { "name": "Printed care/size label", "unitCost": 2 },
+    "polybag": { "name": "Polybag + hangtag", "unitCost": 6 }
+  },
+  "processCosts": {
+    "_note": "PLACEHOLDER per-unit and per-meter costs. Replace with partner factory quotes.",
+    "sublimationPerMeter": 90,
+    "screenPrintPerPlacement": 25,
+    "cmtPerUnitByQuantity": [
+      { "minQty": 25, "cost": 180 },
+      { "minQty": 50, "cost": 150 },
+      { "minQty": 100, "cost": 125 },
+      { "minQty": 300, "cost": 105 }
+    ],
+    "samplingFlat": 2500,
+    "markerEfficiency": 0.78,
+    "wasteFactor": 1.05
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "name": "chat-to-pattern",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chat-to-pattern prototype: prompt -> garment spec -> graded sewing pattern (S-XL) -> SVG/PDF/DXF + tech pack. Hoodie spike.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": { "node": ">=20.9" },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "demo": "tsx scripts/demo.ts",
+    "schema": "tsx scripts/export-schema.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "@freesewing/brian": "4.10.2",
+    "@freesewing/config": "4.10.2",
+    "@freesewing/core": "4.10.2",
+    "@freesewing/core-plugins": "4.10.2",
+    "@freesewing/hugo": "4.10.2",
+    "@freesewing/library": "4.10.2",
+    "@freesewing/models": "4.10.2",
+    "@freesewing/plugin-transform": "4.10.2",
+    "clipper-lib": "^6.4.2",
+    "next": "^16.5.1",
+    "pdf-lib": "^1.17.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.2"
+  }
+}

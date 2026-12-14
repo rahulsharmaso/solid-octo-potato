@@ -1,0 +1,40 @@
+{
+  "schemaVersion": "0.1",
+  "garment": "hoodie",
+  "styleName": "Monsoon Drift",
+  "fit": "oversized",
+  "bodyLength": "regular",
+  "sleeveLength": "regular",
+  "hood": {
+    "lined": true
+  },
+  "pocket": "kangaroo",
+  "ribbing": "wide",
+  "shellFabricId": "poly-fleece-300",
+  "print": {
+    "method": "sublimation-all-over",
+    "description": "teal and grey rain streaks"
+  },
+  "colors": [
+    "grey",
+    "teal"
+  ],
+  "trims": {
+    "drawcord": true,
+    "eyelets": true
+  },
+  "sizes": [
+    "S",
+    "M",
+    "L",
+    "XL"
+  ],
+  "quantityPerSize": {
+    "S": 17,
+    "M": 33,
+    "L": 33,
+    "XL": 17
+  },
+  "seamAllowanceMm": 10,
+  "notes": ""
+}
