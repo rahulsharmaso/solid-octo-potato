@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic'
 import { type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { renderMockup } from '@/lib/mockup'
 import type { PatternPreview, PieceInfo } from '@/lib/service'
+import type { SpecChanges } from '@/lib/spec/diff'
 import { DEFAULT_SPEC, GARMENT_LABELS, GARMENTS, type Garment, type GarmentSpec, type Size, switchGarment } from '@/lib/spec/schema'
 import { ExportMenu, Measurements } from './files'
 import { loadCurrent, loadDesigns, newId, type SavedDesign, saveDesigns } from './library'
@@ -22,6 +23,12 @@ type Sheet = Size | 'nest' | 'print'
 interface ChatMsg {
   role: 'user' | 'assistant'
   content: string
+  /** What the reply actually changed on the garment, worked out from the specs, not from the reply text. */
+  changes?: SpecChanges
+  /** Set when the offline keyword parser answered instead of the AI model. */
+  note?: string
+  /** How many tries the model needed; more than one means it checked its result and fixed it. */
+  passes?: number
 }
 
 const I = (d: string) => (
@@ -226,6 +233,8 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
   const [selected, setSelected] = useState<string | null>(null)
   const [chatOpen, setChatOpen] = useState(true)
   const [chat, setChat] = useState<ChatMsg[]>([])
+  /** Set by the 3D view: returns what's on screen as a small picture, so the assistant can see it. */
+  const snapshot = useRef<(() => string | null) | null>(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -385,10 +394,11 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
     setChat(turns)
     setBusy(true)
     try {
-      const res = await fetch('/api/design', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: turns.slice(-20), spec: specRef.current }) })
+      const messages = turns.slice(-20).map(({ role, content }) => ({ role, content }))
+      const res = await fetch('/api/design', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages, spec: specRef.current, view: snapshot.current?.() ?? undefined }) })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error ?? 'Request failed')
-      setChat([...turns, { role: 'assistant', content: data.reply }])
+      setChat([...turns, { role: 'assistant', content: data.reply, changes: data.changes, note: data.source === 'rules' ? data.note : undefined, passes: data.passes }])
       if (data.spec) {
         lastEdit.current = 0
         update(() => data.spec)
@@ -523,7 +533,7 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
           {tab === '3d' ? (
             <>
               <div className="canvas-fill">
-                <Viewer3D spec={spec} turntable={turntable} command={command} onUserTurn={() => setTurntable(false)} onZoom={setZoom3d} drape={drape} avatar={avatar} onDrape={setDrapeState} />
+                <Viewer3D spec={spec} turntable={turntable} command={command} onUserTurn={() => setTurntable(false)} onZoom={setZoom3d} drape={drape} avatar={avatar} onDrape={setDrapeState} snapshotRef={snapshot} />
                 {drapeable && drape && drapeState === 'running' ? (
                   <div className="drape-status" role="status">
                     <span className="drape-dot" aria-hidden="true" />
@@ -717,6 +727,19 @@ function PieceList(props: { pieces: PieceInfo[]; size: Size; hidden: string[]; s
   )
 }
 
+/** The list under a reply of what really changed, so the reply can't claim more than happened. */
+function Changes({ changes }: { changes: SpecChanges }) {
+  if (!changes.visible.length)
+    return <p className="msg-changes none">{changes.notesOnly ? 'Only a note was added. Nothing on the garment changed.' : 'Nothing on the garment changed.'}</p>
+  return (
+    <ul className="msg-changes" aria-label="Changed">
+      {changes.visible.map((c) => (
+        <li key={c}>{c}</li>
+      ))}
+    </ul>
+  )
+}
+
 function Assistant(props: { chat: ChatMsg[]; busy: boolean; garment: Garment; onSend: (t: string) => void; onClear: () => void; onClose: () => void }) {
   const [draft, setDraft] = useState('')
   const log = useRef<HTMLDivElement>(null)
@@ -763,11 +786,20 @@ function Assistant(props: { chat: ChatMsg[]; busy: boolean; garment: Garment; on
             </div>
           </div>
         ) : (
-          props.chat.map((m, i) => (
-            <p key={i} className={`msg ${m.role}`}>
-              {m.content}
-            </p>
-          ))
+          props.chat.map((m, i) =>
+            m.role === 'user' ? (
+              <p key={i} className="msg user">
+                {m.content}
+              </p>
+            ) : (
+              <div key={i} className="msg assistant">
+                <p>{m.content}</p>
+                {m.changes ? <Changes changes={m.changes} /> : null}
+                {m.passes && m.passes > 1 ? <p className="msg-note">Checked the result and revised it {m.passes - 1 === 1 ? 'once' : 'twice'}.</p> : null}
+                {m.note ? <p className="msg-note">{m.note}</p> : null}
+              </div>
+            ),
+          )
         )}
         {props.busy ? (
           <p className="msg assistant">

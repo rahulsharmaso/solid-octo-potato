@@ -144,14 +144,16 @@ const tshirt: GarmentDef = {
       { part: 'teagan.sleeve', id: 'sleeve', name: 'Sleeve', quantity: 2, pair: true },
     ]
   },
-  strips(_spec, parts) {
+  strips(spec, parts) {
     const f = parts['teagan.front']?.points
     const b = parts['teagan.back']?.points
     if (!f?.neck || !f.cfNeck || !b?.neck || !b.cbNeck) return []
     // Whole neckline: both halves of the front and back curves.
     const neckline = 2 * (curveLength(f.neck, f.neckCp2, f.cfNeckCp1, f.cfNeck) + curveLength(b.neck, b.neckCp2, b.cbNeckCp1, b.cbNeck))
-    // Rib is cut shorter than the neckline and stretched on so it lies flat; 18 mm finished, folded.
-    return [{ id: 'neckband', name: 'Neckband rib', material: 'rib', quantity: 1, length: Math.round(neckline * 0.85), width: 36 }]
+    // Rib is cut shorter than the neckline and stretched on so it lies flat. Cut double the
+    // finished width, folded: 12, 18 or 28 mm finished.
+    const width = { narrow: 24, standard: 36, wide: 56 }[spec.details.tshirt.neckband ?? 'standard']
+    return [{ id: 'neckband', name: 'Neckband rib', material: 'rib', quantity: 1, length: Math.round(neckline * 0.85), width }]
   },
   trims() {
     return [

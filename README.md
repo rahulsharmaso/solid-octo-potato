@@ -27,6 +27,20 @@ Light only. Four regions, each split from the next by a single line: a top bar, 
 - **Pattern canvas.** Pieces for one size, all sizes stacked, or the print layout. Ctrl or Cmd and scroll zooms around the pointer, scroll or drag pans, click selects a piece.
 - **Measurements.** Finished measurements for every size, the body size chart you can edit, and notes for the factory.
 - **Assistant** on the right takes changes in plain words ("make it oversized in heavyweight fleece", "add \"SOLID\" on the back"). Enter sends, Shift+Enter adds a line, and every change can be undone.
+
+### What the assistant can change
+
+The assistant works on the garment itself, not on a list of notes. It can set everything in the spec (garment, fit, lengths, details, fabric, colours, prints, text) plus:
+
+- **Pattern sliders**: every control in the Pattern panel (ease, lengths, neckline depth, width and curve, rib height, rise and so on), so "a deeper V" or "slightly wider sleeves" moves the real pattern.
+- **Necklines**: crew, scoop, deep round, V-neck and boat neck on the T-shirt, with a narrow, standard or wide neckband.
+- **Trim colour**: a contrast colour for the neckband, hoodie ribs and drawcord, shirt collar and stand, or trouser waistband.
+- **Colour blocking**: its own colour for the front, back, sleeves, hood, shirt yoke or collar.
+- **Patterns**: all-over prints need a polyester fabric, so when you ask for a pattern on cotton it switches to the polyester one for that garment and says so. Trousers have no print-ready fabric yet.
+
+It sees what you see: each message carries a small picture of the 3D view on the dummy. After it answers, the app tells it what its answer really changed and any rule it broke, and it gets up to two more tries to fix that. Under each reply you get the list of what changed, worked out from the design itself, or "Nothing on the garment changed" if that is the truth.
+
+Things outside the spec (zips, cargo pockets, a band collar) are still out of reach, and it says so instead of pretending.
 - **Export** in the top bar has the downloads (tech pack, 1:1 PDF, DXF, SVG, print file, spec) and any pattern checks that need attention. Prints placed on the design canvas go into the print file, laid on the pieces they land on, and into the tech pack.
 
 Shortcuts: Ctrl or Cmd+Z undoes (Shift to redo), Ctrl or Cmd+\ hides the side panel, + and - zoom, Shift+1 fits the view, / jumps to the assistant, Esc clears a selection.
@@ -65,7 +79,7 @@ npm run demo         # writes sample outputs to samples/
 npm run build        # production build (what Vercel runs)
 ```
 
-Optional: copy `.env.example` to `.env.local` and set `ANTHROPIC_API_KEY`.
+Optional: copy `.env.example` to `.env.local` and set `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`. Keep keys in `.env.local` (git ignores it) and in Vercel's environment variables, never in the repo: it is public.
 
 ## What is in `samples/`
 

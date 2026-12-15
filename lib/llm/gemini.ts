@@ -31,6 +31,8 @@ function leanSchema(node: unknown): unknown {
 export interface GeminiTurn {
   role: 'user' | 'assistant'
   content: string
+  /** A picture sent with the turn, e.g. the current 3D view. */
+  image?: { mediaType: string; data: string }
 }
 
 /** One structured-output call to the Gemini API. Returns the parsed value, or undefined if it didn't match. */
@@ -39,7 +41,10 @@ export async function geminiParse<T extends z.ZodType>(opts: { system: string; m
   const responseJsonSchema = leanSchema(z.toJSONSchema(opts.schema, { target: 'draft-2020-12', io: 'output' }))
   const body = JSON.stringify({
     systemInstruction: { parts: [{ text: opts.system }] },
-    contents: opts.messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+    contents: opts.messages.map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [...(m.image ? [{ inlineData: { mimeType: m.image.mediaType, data: m.image.data } }] : []), { text: m.content }],
+    })),
     generationConfig: { responseMimeType: 'application/json', responseJsonSchema },
   })
 

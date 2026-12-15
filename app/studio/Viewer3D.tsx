@@ -8,7 +8,7 @@ import { DecalGeometry } from 'three/examples/jsm/geometries/DecalGeometry.js'
 import { drawGraphic } from '@/lib/graphics'
 import { colourHex, renderMockup, shade } from '@/lib/mockup'
 import { printTile } from '@/lib/print/motifs'
-import type { GarmentSpec } from '@/lib/spec/schema'
+import type { GarmentSpec, Panel } from '@/lib/spec/schema'
 import { canDrape } from '@/lib/drape/support'
 import { buildGarmentModel, type Decal, type GarmentModel } from '@/lib/three/model'
 import { Svg } from './ui'
@@ -27,9 +27,22 @@ interface Props {
   /** Show the avatar under a draped garment */
   avatar?: boolean
   onDrape?: (state: DrapeState) => void
+  /** Filled with a function that returns the current view as a small JPEG data URL, for the assistant to look at. */
+  snapshotRef?: { current: (() => string | null) | null }
 }
 
 export type DrapeState = 'off' | 'running' | 'done' | 'error'
+
+/** Which colour-blocking zone a 3D part belongs to, by its name. */
+function panelOf(name: string, garment: GarmentSpec['garment']): Panel | null {
+  if (/^front/.test(name)) return 'front'
+  if (/^back/.test(name)) return 'back'
+  if (/^sleeve/.test(name)) return 'sleeves'
+  if (/^hood/.test(name)) return garment === 'hoodie' ? 'hood' : null
+  if (name === 'yoke') return 'yoke'
+  if (name === 'collar' || name === 'stand') return 'collar'
+  return null
+}
 
 /** Fields that change the cut or the cloth. Colour and prints don't need a new drape. */
 function shapeKey(sp: GarmentSpec) {
@@ -275,6 +288,7 @@ export default function Viewer3D(props: Props) {
   onUserTurn.current = props.onUserTurn
   const onZoom = useRef(props.onZoom)
   onZoom.current = props.onZoom
+  const snapshotRef = props.snapshotRef
 
   // Scene, camera, lights and the render loop. Built once.
   useEffect(() => {
@@ -386,7 +400,29 @@ export default function Viewer3D(props: Props) {
       renderer.render(scene, camera)
     })
 
+    if (snapshotRef)
+      snapshotRef.current = () => {
+        // Draw a fresh frame and copy it out in the same tick, while the drawing buffer still holds it.
+        renderer.render(scene, camera)
+        const src = renderer.domElement
+        const k = Math.min(1, 640 / Math.max(src.width, src.height))
+        const out = document.createElement('canvas')
+        out.width = Math.max(1, Math.round(src.width * k))
+        out.height = Math.max(1, Math.round(src.height * k))
+        const ctx = out.getContext('2d')
+        if (!ctx) return null
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(0, 0, out.width, out.height)
+        ctx.drawImage(src, 0, 0, out.width, out.height)
+        try {
+          return out.toDataURL('image/jpeg', 0.82)
+        } catch {
+          return null
+        }
+      }
+
     return () => {
+      if (snapshotRef) snapshotRef.current = null
       renderer.setAnimationLoop(null)
       ro.disconnect()
       controls.dispose()
@@ -401,7 +437,7 @@ export default function Viewer3D(props: Props) {
   // Only rebuild for changes that show on the garment, not for the name, quantities or notes.
   const sp = props.spec
   const img = sp.artwork.imageDataUrl
-  const looks = JSON.stringify([sp.garment, sp.sizeProfile, sp.fit, sp.length, sp.sleeve, sp.details, sp.shellFabricId, sp.print.method, { ...sp.artwork, imageDataUrl: img ? `${img.length}:${img.slice(-48)}` : '' }, sp.colors[0], sp.adjust, sp.sizeChartOverrides, sp.graphics.map((g) => ({ ...g, imageDataUrl: g.imageDataUrl ? `${g.imageDataUrl.length}:${g.imageDataUrl.slice(-32)}` : '' }))])
+  const looks = JSON.stringify([sp.garment, sp.sizeProfile, sp.fit, sp.length, sp.sleeve, sp.details, sp.shellFabricId, sp.print.method, { ...sp.artwork, imageDataUrl: img ? `${img.length}:${img.slice(-48)}` : '' }, sp.colors[0], sp.trimColor, sp.panelColors, sp.adjust, sp.sizeChartOverrides, sp.graphics.map((g) => ({ ...g, imageDataUrl: g.imageDataUrl ? `${g.imageDataUrl.length}:${g.imageDataUrl.slice(-32)}` : '' }))])
   const specRef = useRef(sp)
   specRef.current = sp
   // `looks` stands in for the spec here, on purpose.
@@ -505,7 +541,8 @@ export default function Viewer3D(props: Props) {
     const spec = visual
     const base = colourHex(spec.colors[0])
     const allOver = spec.print.method === 'sublimation-all-over' && spec.artwork.source !== 'none'
-    const trimHex = allOver ? colourHex(spec.artwork.palette[0], base) : shade(base, isDark(base) ? 0.06 : -0.08)
+    const contrast = spec.trimColor ? colourHex(spec.trimColor, base) : ''
+    const trimHex = contrast || (allOver ? colourHex(spec.artwork.palette[0], base) : shade(base, isDark(base) ? 0.06 : -0.08))
     const stitch = isDark(base) ? shade(base, 0.32) : shade(base, -0.38)
     const fleece = /fleece|terry/.test(spec.shellFabricId)
     const twill = /twill|denim/.test(spec.shellFabricId)
@@ -540,6 +577,15 @@ export default function Viewer3D(props: Props) {
     const shells = [cloth(shellHex, false, true), cloth(shellHex, false, false)]
     const trims = [cloth(trimHex, true, true), cloth(trimHex, true, false)]
     const hardware = new THREE.MeshStandardMaterial({ color: 0xd9d9d9, metalness: 0.6, roughness: 0.35 })
+    // Colour blocking: a zone with its own colour gets plain cloth in that colour.
+    const blocks = new Map<string, THREE.MeshPhysicalMaterial[]>()
+    const blockFor = (name: string, pick: number) => {
+      const zone = panelOf(name, spec.garment)
+      const hex = zone ? spec.panelColors?.[zone] : ''
+      if (!hex) return null
+      if (!blocks.has(hex)) blocks.set(hex, [cloth(hex, false, true), cloth(hex, false, false)])
+      return blocks.get(hex)?.[pick] ?? null
+    }
 
     const next = new THREE.Group()
     const byName = new Map<string, THREE.Mesh>()
@@ -552,7 +598,9 @@ export default function Viewer3D(props: Props) {
       g.setAttribute('color', new THREE.Float32BufferAttribute(p.shade.flatMap((v) => [v, v, v]), 3))
       g.computeVertexNormals()
       const pick = p.outward ? 0 : 1
-      const mesh = new THREE.Mesh(g, p.material === 'hardware' ? hardware : p.material === 'trim' ? trims[pick] : shells[pick])
+      const block = p.material === 'shell' ? blockFor(p.name, pick) : null
+      const asTrim = p.material === 'trim' || (contrast && p.accent && !block)
+      const mesh = new THREE.Mesh(g, p.material === 'hardware' ? hardware : asTrim ? trims[pick] : (block ?? shells[pick]))
       mesh.name = p.name
       mesh.castShadow = true
       mesh.receiveShadow = true
@@ -568,7 +616,7 @@ export default function Viewer3D(props: Props) {
       const m = o as THREE.Mesh
       if (m.isMesh) used.add(m.material as THREE.Material)
     })
-    for (const m of [...shells, ...trims])
+    for (const m of [...shells, ...trims, ...[...blocks.values()].flat()])
       if (!used.has(m)) {
         m.normalMap?.dispose()
         m.dispose()

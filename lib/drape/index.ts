@@ -1192,6 +1192,7 @@ export function drapedModel(job: DrapeJob): GarmentModel {
       indices,
       shade: new Array(n).fill(1),
       outward: true,
+      accent: m.inst.name === 'collar' || m.inst.name === 'stand',
     })
   }
   // Prints and stitch lines, placed as on the quick model but from the draped neck point.

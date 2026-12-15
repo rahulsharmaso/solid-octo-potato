@@ -27,6 +27,8 @@ export interface Part {
   shade: number[]
   /** True when front faces point out of the garment, so the inside can be drawn darker. */
   outward: boolean
+  /** Shell part that takes the contrast trim colour when one is set (a shirt collar and stand) */
+  accent?: boolean
 }
 
 export interface Stroke {
@@ -331,7 +333,7 @@ function topModel(spec: GarmentSpec, b: Body): GarmentModel {
   const an = neckC / perimeter(0.82)
   const bn = an * 0.82
   const neckZ = -14
-  const frontDrop = g === 'tshirt' ? { crew: 75, scoop: 125, deep: 180 }[spec.details.tshirt.neckline] : g === 'hoodie' ? 70 : 62
+  const frontDrop = g === 'tshirt' ? { crew: 75, scoop: 125, deep: 180, v: 160, boat: 60 }[spec.details.tshirt.neckline] : g === 'hoodie' ? 70 : 62
   const backDrop = 18
   // Garment shoulders slope a little more than the body's, about 18 to 22 degrees.
   const slope = (((b.shoulderSlope ?? 13) + 7 - (spec.fit === 'oversized' ? 4 : 0)) * Math.PI) / 180

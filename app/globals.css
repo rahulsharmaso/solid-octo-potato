@@ -2381,3 +2381,104 @@ thead th:first-child {
   opacity: 0.4;
   pointer-events: none;
 }
+
+/* Contrast trim colour */
+
+.trim-colour {
+  margin-top: 14px;
+}
+
+.trim-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.trim-row .chip {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg);
+  font-size: 13px;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.trim-row .chip.on {
+  border-color: var(--accent);
+  color: var(--fg);
+}
+
+.msg.assistant p {
+  margin: 0;
+}
+
+.msg-changes {
+  margin: 8px 0 0;
+  padding: 8px 10px 8px 26px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--fg-muted);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.msg-changes.none {
+  padding-left: 10px;
+  list-style: none;
+}
+
+.msg-note {
+  margin-top: 6px !important;
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+
+/* Colour blocking */
+
+.block-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.block-zone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  color: var(--fg);
+}
+
+.block-zone > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.block-clear {
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.block-clear:hover {
+  background: var(--bg-subtle);
+  color: var(--fg);
+}
+
+.swatch.small {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}

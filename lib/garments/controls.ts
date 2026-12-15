@@ -58,9 +58,13 @@ const tshirt: GarmentControls = {
       oversized: { chestEase: 0.25, hipsEase: 0.3, waistEase: 0.4 },
     }[spec.fit]
     const neck = {
-      crew: { necklineDepth: 0.22, necklineWidth: 0.3 },
-      scoop: { necklineDepth: 0.3, necklineWidth: 0.4 },
-      deep: { necklineDepth: 0.4, necklineWidth: 0.35 },
+      crew: { necklineDepth: 0.22, necklineWidth: 0.3, necklineBend: 0.3 },
+      scoop: { necklineDepth: 0.3, necklineWidth: 0.4, necklineBend: 0.3 },
+      deep: { necklineDepth: 0.4, necklineWidth: 0.35, necklineBend: 0.3 },
+      // A straight run from the shoulder to a point at centre front.
+      v: { necklineDepth: 0.36, necklineWidth: 0.3, necklineBend: 0 },
+      // Wide and shallow, nearly straight across.
+      boat: { necklineDepth: 0.2, necklineWidth: 0.5, necklineBend: 0.7 },
     }[spec.details.tshirt.neckline]
     return {
       ...fit,
@@ -78,6 +82,7 @@ const tshirt: GarmentControls = {
     { key: 'sleeveEase', label: 'Sleeve width ease', min: 5, max: 35, step: 1 },
     { key: 'necklineDepth', label: 'Neckline depth', min: 20, max: 40, step: 1 },
     { key: 'necklineWidth', label: 'Neckline width', min: 10, max: 50, step: 1 },
+    { key: 'necklineBend', label: 'Neckline curve', min: 0, max: 70, step: 1 },
   ],
 }
 

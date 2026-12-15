@@ -94,8 +94,12 @@ export function ruleParse(text: string, current: GarmentSpec): { spec: GarmentSp
   }
   if (garment === 'tshirt') {
     if (/scoop/.test(t)) detail('tshirt', { neckline: 'scoop' }, 'scoop neck')
-    else if (/deep|v[- ]?neck/.test(t)) detail('tshirt', { neckline: 'deep' }, 'deep neck')
+    else if (/\bv[- ]?neck|\bv[- ]shaped neck/.test(t)) detail('tshirt', { neckline: 'v' }, 'V-neck')
+    else if (/boat ?neck|bateau|wide neck/.test(t)) detail('tshirt', { neckline: 'boat' }, 'boat neck')
+    else if (/deep neck|deep round/.test(t)) detail('tshirt', { neckline: 'deep' }, 'deep round neck')
     else if (/crew/.test(t)) detail('tshirt', { neckline: 'crew' }, 'crew neck')
+    if (/(wide|thick|chunky|bold) (neck ?band|neck rib|collar)/.test(t)) detail('tshirt', { neckband: 'wide' }, 'wide neckband')
+    else if (/(narrow|thin|skinny) (neck ?band|neck rib|collar)/.test(t)) detail('tshirt', { neckband: 'narrow' }, 'narrow neckband')
   }
   if (garment === 'shirt') {
     if (/curved hem|shirt[- ]?tail|baseball hem/.test(t)) detail('shirt', { hem: 'curved' }, 'curved hem')
@@ -138,12 +142,22 @@ export function ruleParse(text: string, current: GarmentSpec): { spec: GarmentSp
   else if (/polyester|\bpoly\b|fleece/.test(t)) set('shellFabricId', POLY_FABRIC[garment], 'polyester fabric')
 
   const brief = text.match(/(?:print|artwork|graphic|pattern)\s+(?:of|with|showing)\s+([^.,;]+)/i)?.[1]?.trim()
-  const motif = MOTIF_WORDS.find(([re]) => re.test(t))?.[1]
-  const colors = COLOR_WORDS.filter((c) => new RegExp(`\\b${c}\\b`).test(t)).filter(
+  // "patterns in colour" with no named motif keeps the current motif.
+  const motif = MOTIF_WORDS.find(([re]) => re.test(t))?.[1] ?? (/\bpattern(s|ed)?\b|colou?rful print/.test(t) ? spec.artwork.motif : undefined)
+  // "red collar", "contrast navy neckband": a trim colour, not the garment colour.
+  const trimMatch = t.match(new RegExp(`\\b(${COLOR_WORDS.join('|')})\\s+(?:contrast\\s+)?(?:[a-z-]+\\s+)?(?:collar|neck ?band|neck rib|neckline|trims?|rib(?:bing|s)?|cuffs?|waist ?band|drawcord)`))
+  if (trimMatch) set('trimColor', COLOR_HEX[trimMatch[1]], `${trimMatch[1]} trim`)
+  else if (/same colou?r (collar|trim|neck ?band|rib)|no contrast/.test(t)) set('trimColor', '', 'trim in the garment colour')
+  const colors = COLOR_WORDS.filter((c) => new RegExp(`\\b${c}\\b`).test(t) && c !== trimMatch?.[1]).filter(
     (c, i, all) => !all.some((d, j) => j !== i && d.includes(c) && d !== c),
   )
 
-  if (/all[- ]over|aop|sublimat/.test(t) || (motif && !/chest|back print|placement|screen/.test(t))) {
+  const wantsAllOver = /all[- ]over|aop|sublimat/.test(t) || (motif && !/chest|back print|placement|screen/.test(t))
+  if (wantsAllOver && garment === 'trousers') {
+    const n = 'Customer asked for an all-over print on trousers; no print-ready trouser fabric is in the library yet.'
+    if (!spec.notes.includes(n)) spec.notes = [spec.notes, n].filter(Boolean).join(' ').slice(0, 600)
+    changed.push('a note that trousers cannot take an all-over print yet')
+  } else if (wantsAllOver) {
     const fab = fabrics.fabrics.find((f) => f.id === spec.shellFabricId)
     if (!fab?.sublimationOk) set('shellFabricId', POLY_FABRIC[garment], 'polyester fabric (needed for sublimation)')
     set('print', { method: 'sublimation-all-over', description: brief ?? spec.print.description }, 'all-over sublimation print')
@@ -178,7 +192,7 @@ export function ruleParse(text: string, current: GarmentSpec): { spec: GarmentSp
     set('graphics', [...spec.graphics, g], `"${words}" on the ${g.side}`)
   }
 
-  if (motif) {
+  if (motif && garment !== 'trousers') {
     const palette = colors.length >= 2 ? colors.slice(0, 5).map((c) => COLOR_HEX[c]) : spec.artwork.palette
     set('artwork', { ...spec.artwork, source: 'motif', motif, palette }, `${motif} motif`)
   }

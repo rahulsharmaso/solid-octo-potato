@@ -56,8 +56,16 @@ export function renderMockup(spec: GarmentSpec, opts: MockupOptions): string {
   const base = colourHex(spec.colors[0])
   const allOver = spec.print.method === 'sublimation-all-over' && spec.artwork.source !== 'none'
   const fill = allOver ? `url(#${id}-print)` : base
-  const trim = allOver ? colourHex(spec.artwork.palette[0], base) : base
+  const trim = spec.trimColor ? colourHex(spec.trimColor, base) : allOver ? colourHex(spec.artwork.palette[0], base) : base
   const rib = shade(trim, -0.18)
+  // Colour blocking: zones with their own colour; the rest keep the garment colour or print.
+  const pc = spec.panelColors ?? {}
+  const panel = {
+    front: pc.front ? colourHex(pc.front, base) : fill,
+    back: pc.back ? colourHex(pc.back, base) : fill,
+    sleeves: pc.sleeves ? colourHex(pc.sleeves, base) : fill,
+    hood: pc.hood ? colourHex(pc.hood, base) : fill,
+  }
   const line = shade(trim, -0.55)
   const stitch = shade(trim, 0.35)
   const fit = FIT[spec.fit]
@@ -94,7 +102,7 @@ export function renderMockup(spec: GarmentSpec, opts: MockupOptions): string {
     ]
     const right = left.map(([x, y]) => [2 * cx - x, y] as [number, number]).reverse()
     const outline = [...left, ...right.slice(1)]
-    body.push(`<path d="${P(outline)}" fill="${fill}" ${stroke}/>`)
+    body.push(`<path d="${P(outline)}" fill="${front ? panel.front : panel.back}" ${stroke}/>`)
     body.push(`<rect x="${n(cx - hw)}" y="${top}" width="${n(hw * 2)}" height="${wbH}" fill="${fill}" ${stroke}/>`)
     body.push(`<path d="M${n(cx - hw)},${top + wbH - 6} H${n(cx + hw)}" ${topstitch}/>`)
     if (d.beltLoops)
@@ -127,7 +135,7 @@ export function renderMockup(spec: GarmentSpec, opts: MockupOptions): string {
     const lenBase = { hoodie: 700, tshirt: 700, shirt: 760 }[spec.garment]
     const len = lenBase * { cropped: 0.8, regular: 1, long: 1.13 }[spec.length]
     const hem = shoulder + len
-    const neckW = spec.garment === 'tshirt' ? { crew: 85, scoop: 115, deep: 105 }[spec.details.tshirt.neckline] : shirt ? 75 : 95
+    const neckW = spec.garment === 'tshirt' ? { crew: 85, scoop: 115, deep: 105, v: 90, boat: 140 }[spec.details.tshirt.neckline] : shirt ? 75 : 95
     const shoulderW = hw * (spec.fit === 'oversized' ? 1.08 : 0.96)
     const armpit = shoulder + 230 * (spec.fit === 'oversized' ? 1.15 : 1)
     const longSleeve = hoodie || spec.sleeve === 'long'
@@ -150,7 +158,7 @@ export function renderMockup(spec: GarmentSpec, opts: MockupOptions): string {
           [inX, endY - cuffH + 10],
           [ax, armpit],
         ]
-        body.push(`<path d="${P(sl)}" fill="${fill}" ${stroke}/>`)
+        body.push(`<path d="${P(sl)}" fill="${panel.sleeves}" ${stroke}/>`)
         if (cuffH)
           body.push(`<path d="${P([[outX, endY - cuffH], [outX + s * 4, endY], [inX + s * 6, endY + 10], [inX, endY - cuffH + 10]])}" fill="${hoodie ? rib : fill}" ${stroke}/>`)
         if (hoodie)
@@ -166,19 +174,19 @@ export function renderMockup(spec: GarmentSpec, opts: MockupOptions): string {
           [cx + s * (hw + 70), shoulder + sleeveLen + 15],
           [ax, armpit],
         ]
-        body.push(`<path d="${P(sl)}" fill="${fill}" ${stroke}/>`)
+        body.push(`<path d="${P(sl)}" fill="${panel.sleeves}" ${stroke}/>`)
         body.push(`<path d="M${n(cx + s * (hw + 140))},${n(shoulder + sleeveLen - 45)} L${n(cx + s * (hw + 62))},${n(shoulder + sleeveLen - 10)}" ${topstitch}/>`)
       }
     }
     // Hood behind (front view) or hood on the back
     if (hoodie && front)
-      body.push(`<path d="M${cx - neckW - 70},${shoulder + 20} C${cx - 260},${shoulder - 260} ${cx + 260},${shoulder - 260} ${cx + neckW + 70},${shoulder + 20} Z" fill="${allOver && spec.details.hoodie.hoodLined ? fill : shade(trim, -0.12)}" ${stroke}/>`)
+      body.push(`<path d="M${cx - neckW - 70},${shoulder + 20} C${cx - 260},${shoulder - 260} ${cx + 260},${shoulder - 260} ${cx + neckW + 70},${shoulder + 20} Z" fill="${pc.hood ? shade(panel.hood, -0.12) : allOver && spec.details.hoodie.hoodLined ? fill : shade(trim, -0.12)}" ${stroke}/>`)
     // Torso
     const curved = shirt && spec.details.shirt.hem === 'curved'
     const torso = curved
       ? `M${n(cx - shoulderW)},${shoulder + 8} L${n(cx - hw)},${armpit} L${n(cx - hw)},${hem - 40} Q${n(cx - hw)},${hem + 10} ${n(cx - hw * 0.55)},${hem + 30} Q${cx},${hem + 55} ${n(cx + hw * 0.55)},${hem + 30} Q${n(cx + hw)},${hem + 10} ${n(cx + hw)},${hem - 40} L${n(cx + hw)},${armpit} L${n(cx + shoulderW)},${shoulder + 8} L${cx + neckW},${shoulder - 18} Q${cx},${shoulder + (front ? neckDepth(spec) : 10)} ${cx - neckW},${shoulder - 18} Z`
       : `M${n(cx - shoulderW)},${shoulder + 8} L${n(cx - hw)},${armpit} L${n(cx - hw * (hoodie ? 0.97 : 1))},${hem} L${n(cx + hw * (hoodie ? 0.97 : 1))},${hem} L${n(cx + hw)},${armpit} L${n(cx + shoulderW)},${shoulder + 8} L${cx + neckW},${shoulder - 18} Q${cx},${shoulder + (front ? neckDepth(spec) : 10)} ${cx - neckW},${shoulder - 18} Z`
-    body.push(`<path d="${torso}" fill="${fill}" ${stroke}/>`)
+    body.push(`<path d="${torso}" fill="${front ? panel.front : panel.back}" ${stroke}/>`)
     if (shirt && spec.details.shirt.hem === 'slashed')
       for (const s of [-1, 1]) body.push(`<path d="M${n(cx + s * hw)},${hem} l${-s * 4},-70" stroke="${line}" stroke-width="3"/>`)
     if (hoodie) {
@@ -200,14 +208,14 @@ export function renderMockup(spec: GarmentSpec, opts: MockupOptions): string {
           const py = hem - 260
           const pw = hw * 0.62
           body.push(
-            `<path d="M${n(cx - pw)},${hem} L${n(cx - pw + 70)},${py} L${n(cx + pw - 70)},${py} L${n(cx + pw)},${hem}" fill="${fill}" ${stroke}/>`,
+            `<path d="M${n(cx - pw)},${hem} L${n(cx - pw + 70)},${py} L${n(cx + pw - 70)},${py} L${n(cx + pw)},${hem}" fill="${panel.front}" ${stroke}/>`,
             `<path d="M${n(cx - pw + 70)},${py} Q${n(cx - pw + 20)},${py + 130} ${n(cx - pw + 4)},${hem - 6}" fill="none" stroke="${line}" stroke-width="3"/>`,
             `<path d="M${n(cx + pw - 70)},${py} Q${n(cx + pw - 20)},${py + 130} ${n(cx + pw - 4)},${hem - 6}" fill="none" stroke="${line}" stroke-width="3"/>`,
           )
         }
         placement = { x: cx, y: shoulder + 150, w: spec.artwork.placement.widthMm }
       } else {
-        body.push(`<path d="M${cx - neckW - 60},${shoulder - 8} C${cx - 230},${shoulder - 240} ${cx + 230},${shoulder - 240} ${cx + neckW + 60},${shoulder - 8} C${cx + 120},${shoulder + 120} ${cx - 120},${shoulder + 120} ${cx - neckW - 60},${shoulder - 8} Z" fill="${fill}" ${stroke}/>`)
+        body.push(`<path d="M${cx - neckW - 60},${shoulder - 8} C${cx - 230},${shoulder - 240} ${cx + 230},${shoulder - 240} ${cx + neckW + 60},${shoulder - 8} C${cx + 120},${shoulder + 120} ${cx - 120},${shoulder + 120} ${cx - neckW - 60},${shoulder - 8} Z" fill="${panel.hood}" ${stroke}/>`)
         body.push(`<path d="M${cx},${shoulder - 185} Q${cx + 6},${shoulder - 20} ${cx},${shoulder + 88}" ${seam}/>`)
         placement = { x: cx, y: shoulder + 190, w: spec.artwork.placement.widthMm }
       }
@@ -227,7 +235,7 @@ export function renderMockup(spec: GarmentSpec, opts: MockupOptions): string {
         // collar points
         for (const s of [-1, 1])
           body.push(
-            `<path d="M${cx},${shoulder + 28} L${cx + s * neckW * 1.05},${shoulder - 22} L${n(cx + s * (neckW + 25 * collarW))},${shoulder - 4} L${n(cx + s * 22 * collarW)},${n(shoulder + 75 * collarW)} Z" fill="${fill}" ${stroke}/>`,
+            `<path d="M${cx},${shoulder + 28} L${cx + s * neckW * 1.05},${shoulder - 22} L${n(cx + s * (neckW + 25 * collarW))},${shoulder - 4} L${n(cx + s * 22 * collarW)},${n(shoulder + 75 * collarW)} Z" fill="${spec.trimColor ? trim : fill}" ${stroke}/>`,
           )
         if (spec.sleeve === 'short') {
           /* camp-style shirts often get a chest pocket; skipped on purpose to match the pattern */
@@ -236,7 +244,7 @@ export function renderMockup(spec: GarmentSpec, opts: MockupOptions): string {
       } else {
         const yokeY = shoulder + 110 * (d.collar === 'wide' ? 1.05 : 1)
         body.push(`<path d="M${n(cx - shoulderW)},${yokeY} Q${cx},${yokeY + 6} ${n(cx + shoulderW)},${yokeY}" ${seam}/>`)
-        body.push(`<path d="M${n(cx - neckW - 6)},${shoulder - 20} Q${cx},${shoulder - 46 * collarW} ${n(cx + neckW + 6)},${shoulder - 20} L${n(cx + neckW + 30 * collarW)},${shoulder + 12} Q${cx},${shoulder - 4} ${n(cx - neckW - 30 * collarW)},${shoulder + 12} Z" fill="${fill}" ${stroke}/>`)
+        body.push(`<path d="M${n(cx - neckW - 6)},${shoulder - 20} Q${cx},${shoulder - 46 * collarW} ${n(cx + neckW + 6)},${shoulder - 20} L${n(cx + neckW + 30 * collarW)},${shoulder + 12} Q${cx},${shoulder - 4} ${n(cx - neckW - 30 * collarW)},${shoulder + 12} Z" fill="${spec.trimColor ? trim : fill}" ${stroke}/>`)
         if (d.boxPleat)
           body.push(`<path d="M${cx - 30},${yokeY + 2} L${cx - 26},${yokeY + 160} M${cx + 30},${yokeY + 2} L${cx + 26},${yokeY + 160}" fill="none" stroke="${line}" stroke-width="2"/>`)
         placement = { x: cx, y: yokeY + 80, w: spec.artwork.placement.widthMm }
@@ -280,7 +288,7 @@ export function renderMockup(spec: GarmentSpec, opts: MockupOptions): string {
 }
 
 function neckDepth(spec: GarmentSpec): number {
-  if (spec.garment === 'tshirt') return { crew: 55, scoop: 110, deep: 170 }[spec.details.tshirt.neckline]
+  if (spec.garment === 'tshirt') return { crew: 55, scoop: 110, deep: 170, v: 150, boat: 45 }[spec.details.tshirt.neckline]
   if (spec.garment === 'shirt') return 40
   return 55
 }

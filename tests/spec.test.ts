@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { ruleParse } from '@/lib/llm/ruleParser'
 import { DEFAULT_SPEC, GarmentSpecSchema, totalQuantity } from '@/lib/spec/schema'
 import { validateSpec } from '@/lib/validate'
+import { describeChanges } from '@/lib/spec/diff'
+import { ensurePrintShows } from '@/lib/llm/designAgent'
 
 describe('spec schema', () => {
   it('accepts the default spec', () => {
@@ -82,5 +84,37 @@ describe('validator', () => {
   it('blocks third-party brand names', () => {
     const { issues } = validateSpec({ ...DEFAULT_SPEC, styleName: 'Adidas tribute' })
     expect(issues.some((i) => i.level === 'error' && i.code.startsWith('ip'))).toBe(true)
+  })
+})
+
+describe('assistant changes show on the garment', () => {
+  const tee = ruleParse('a t-shirt', DEFAULT_SPEC).spec
+
+  it('"patterns in colour, creative collar" changes the print, fabric and neck, not just a note', () => {
+    const { spec } = ruleParse('I want it to have patterns in color, some creative collar not this plain one, a red v-neck collar', tee)
+    expect(spec.print.method).toBe('sublimation-all-over')
+    expect(spec.artwork.source).toBe('motif')
+    expect(spec.shellFabricId).toBe('poly-jersey-160')
+    expect(spec.details.tshirt.neckline).toBe('v')
+    expect(spec.trimColor).toMatch(/^#[0-9a-f]{6}$/i)
+    const ch = describeChanges(tee, spec)
+    expect(ch.visible).toEqual(expect.arrayContaining(['Print: all-over print', 'Neckline: V-neck']))
+  })
+
+  it('reports nothing changed when only a note was written', () => {
+    const noted = { ...tee, notes: 'Customer wants a creative collar.' }
+    expect(describeChanges(tee, noted)).toEqual({ visible: [], notesOnly: true })
+  })
+
+  it('switches a print to a fabric that can take it', () => {
+    const fixed = ensurePrintShows({ ...tee, print: { method: 'sublimation-all-over', description: '' }, artwork: { ...tee.artwork, source: 'none' } })
+    expect(fixed.shellFabricId).toBe('poly-jersey-160')
+    expect(fixed.artwork.source).toBe('motif')
+  })
+
+  it('does not put an all-over print on trousers', () => {
+    const { spec } = ruleParse('trousers with a checked pattern', DEFAULT_SPEC)
+    expect(spec.print.method).not.toBe('sublimation-all-over')
+    expect(spec.notes).toMatch(/trousers/)
   })
 })

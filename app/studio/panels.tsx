@@ -6,7 +6,7 @@ import sizeCharts from '@/data/size-charts.json'
 import { MEASUREMENT_LABELS, MEASUREMENTS_FOR } from '@/lib/measurements'
 import { colourHex, COLOR_HEX } from '@/lib/mockup'
 import { MOTIF_LABELS, printDefs } from '@/lib/print/motifs'
-import { type GarmentSpec, MOTIFS, SIZES, type Size, totalQuantity } from '@/lib/spec/schema'
+import { type Garment, type GarmentSpec, MOTIFS, type Panel, SIZES, type Size, totalQuantity } from '@/lib/spec/schema'
 import { Section, Segmented, Select, Svg, Toggle } from './ui'
 
 export type Update = (fn: (s: GarmentSpec) => GarmentSpec) => void
@@ -82,7 +82,21 @@ export function StyleFields({ spec, update }: PanelProps) {
           </>
         ) : null}
         {spec.garment === 'tshirt' ? (
-          <Segmented label="Neckline" value={spec.details.tshirt.neckline} options={[{ value: 'crew', label: 'Crew' }, { value: 'scoop', label: 'Scoop' }, { value: 'deep', label: 'Deep' }]} onChange={(v) => det('tshirt', { neckline: v })} />
+          <>
+            <Select
+              label="Neckline"
+              value={spec.details.tshirt.neckline}
+              options={[
+                { value: 'crew', label: 'Crew' },
+                { value: 'scoop', label: 'Scoop' },
+                { value: 'deep', label: 'Deep round' },
+                { value: 'v', label: 'V-neck' },
+                { value: 'boat', label: 'Boat' },
+              ]}
+              onChange={(v) => det('tshirt', { neckline: v })}
+            />
+            <Segmented label="Neckband" value={spec.details.tshirt.neckband ?? 'standard'} options={[{ value: 'narrow', label: 'Narrow' }, { value: 'standard', label: 'Standard' }, { value: 'wide', label: 'Wide' }]} onChange={(v) => det('tshirt', { neckband: v })} />
+          </>
         ) : null}
         {spec.garment === 'shirt' ? (
           <>
@@ -105,6 +119,20 @@ export function StyleFields({ spec, update }: PanelProps) {
       </Section>
     </>
   )
+}
+
+const PANEL_ZONES: Record<Garment, [Panel, string][]> = {
+  hoodie: [['front', 'Front'], ['back', 'Back'], ['sleeves', 'Sleeves'], ['hood', 'Hood']],
+  tshirt: [['front', 'Front'], ['back', 'Back'], ['sleeves', 'Sleeves']],
+  shirt: [['front', 'Fronts'], ['back', 'Back'], ['sleeves', 'Sleeves'], ['yoke', 'Yoke'], ['collar', 'Collar']],
+  trousers: [['front', 'Front legs'], ['back', 'Back legs']],
+}
+
+const TRIM_LABEL: Record<GarmentSpec['garment'], string> = {
+  tshirt: 'Neckband colour',
+  hoodie: 'Rib and drawcord colour',
+  shirt: 'Collar colour',
+  trousers: 'Waistband colour',
 }
 
 const COLOR_CHOICES = Object.keys(COLOR_HEX).filter((c) => c !== 'gray')
@@ -192,6 +220,51 @@ export function ColourFields({ spec, update }: PanelProps) {
             }}
           />
         </label>
+      </div>
+      <div className="field trim-colour">
+        <span className="field-label">{TRIM_LABEL[spec.garment]}</span>
+        <div className="trim-row">
+          <button type="button" className={`chip${spec.trimColor ? '' : ' on'}`} aria-pressed={!spec.trimColor} onClick={() => update((s) => ({ ...s, trimColor: '' }))}>
+            Same
+          </button>
+          <label className={`swatch custom${spec.trimColor ? ' on' : ''}`} title="Contrast colour" style={spec.trimColor ? { background: spec.trimColor } : undefined}>
+            <span className="sr-only">Contrast colour</span>
+            <input type="color" value={spec.trimColor || '#c8102e'} onChange={(e) => update((s) => ({ ...s, trimColor: e.target.value }))} />
+          </label>
+        </div>
+      </div>
+      <div className="field trim-colour">
+        <span className="field-label">Colour blocking</span>
+        <div className="block-grid">
+          {PANEL_ZONES[spec.garment].map(([zone, label]) => {
+            const hex = spec.panelColors?.[zone] ?? ''
+            return (
+              <div key={zone} className="block-zone">
+                <label className={`swatch custom small${hex ? ' on' : ''}`} title={`${label} colour`} style={hex ? { background: hex } : undefined}>
+                  <span className="sr-only">{label} colour</span>
+                  <input type="color" value={hex || '#2f5d8a'} onChange={(e) => update((s) => ({ ...s, panelColors: { ...s.panelColors, [zone]: e.target.value } }))} />
+                </label>
+                <span>{label}</span>
+                {hex ? (
+                  <button
+                    type="button"
+                    className="block-clear"
+                    aria-label={`Reset ${label.toLowerCase()} colour`}
+                    title="Same as garment"
+                    onClick={() =>
+                      update((s) => {
+                        const { [zone]: _drop, ...rest } = s.panelColors ?? {}
+                        return { ...s, panelColors: rest }
+                      })
+                    }
+                  >
+                    ×
+                  </button>
+                ) : null}
+              </div>
+            )
+          })}
+        </div>
       </div>
     </Section>
   )

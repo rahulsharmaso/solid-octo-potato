@@ -23,6 +23,12 @@ export const MOTIFS = ['stripes', 'checks', 'dots', 'camo', 'waves', 'triangles'
 export const MotifSchema = z.enum(MOTIFS)
 export type Motif = z.infer<typeof MotifSchema>
 
+export const NECKLINES = ['crew', 'scoop', 'deep', 'v', 'boat'] as const
+
+/** Garment zones that can take their own colour (colour blocking). */
+export const PANELS = ['front', 'back', 'sleeves', 'hood', 'yoke', 'collar'] as const
+export type Panel = (typeof PANELS)[number]
+
 export const PLACEMENTS = ['chest-center', 'chest-left', 'back-center', 'full-front'] as const
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/)
@@ -97,7 +103,10 @@ const CoreShape = {
       ribbing: z.enum(['narrow', 'standard', 'wide']),
       drawcord: z.boolean(),
     }),
-    tshirt: z.object({ neckline: z.enum(['crew', 'scoop', 'deep']) }),
+    tshirt: z.object({
+      neckline: z.enum(NECKLINES).describe('crew = classic round; scoop = wider and lower; deep = low round; v = V-neck; boat = wide and shallow'),
+      neckband: z.enum(['narrow', 'standard', 'wide']).default('standard').describe('Finished width of the rib neckband'),
+    }),
     shirt: z.object({
       hem: z.enum(['straight', 'curved', 'slashed']).describe('curved = shirt-tail hem'),
       cuff: z.enum(['barrel', 'rounded', 'french']),
@@ -117,6 +126,15 @@ const CoreShape = {
     description: z.string().max(400).describe('Artwork brief in words. No logos or trademarks of other brands'),
   }),
   colors: z.array(z.string().max(40)).max(8).describe('Main garment colours in plain words or hex'),
+  trimColor: z
+    .string()
+    .regex(/^(#[0-9a-fA-F]{6})?$/)
+    .default('')
+    .describe('Contrast colour as #rrggbb for the trims: T-shirt neckband, hoodie rib bands and drawcord, shirt collar and stand, trouser waistband. Empty = same as the garment'),
+  panelColors: z
+    .object(Object.fromEntries(PANELS.map((p) => [p, z.string().regex(/^(#[0-9a-fA-F]{6})?$/).optional()])) as Record<Panel, z.ZodOptional<z.ZodString>>)
+    .default({})
+    .describe('Colour blocking: a #rrggbb colour for a whole zone (front body, back body, sleeves, hood, shirt yoke, shirt collar). Leave a zone out to keep the garment colour or print. Trousers: front and back mean the front and back of the legs'),
   sizes: z.array(SizeSchema).min(1),
   quantityPerSize: QtySchema.describe('Production units per size. Zero for sizes not ordered'),
   seamAllowanceMm: z.number().min(5).max(25).describe('Seam allowance on all sewn edges, mm. 10 is standard'),
@@ -162,7 +180,7 @@ export const DEFAULT_SPEC: GarmentSpec = {
   sleeve: 'long',
   details: {
     hoodie: { hoodLined: true, pocket: 'kangaroo', ribbing: 'standard', drawcord: true },
-    tshirt: { neckline: 'crew' },
+    tshirt: { neckline: 'crew', neckband: 'standard' },
     shirt: { hem: 'curved', cuff: 'barrel', boxPleat: false, collar: 'classic' },
     trousers: { leg: 'straight', backPockets: true, waistband: 'standard', beltLoops: true },
   },
@@ -177,6 +195,8 @@ export const DEFAULT_SPEC: GarmentSpec = {
     placement: { area: 'chest-center', widthMm: 240 },
   },
   colors: ['black'],
+  trimColor: '',
+  panelColors: {},
   sizes: ['S', 'M', 'L', 'XL'],
   quantityPerSize: { S: 10, M: 20, L: 20, XL: 10 },
   seamAllowanceMm: 10,
