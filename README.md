@@ -47,7 +47,7 @@ For all four garments (T-shirt, shirt, hoodie and chinos) the 3D view sews the a
 - **Fabric** (`data/fabrics.json`, `hand`): each fabric has a hand (fluid, soft, medium, crisp or stiff) that sets how much it resists bending, scaled by its weight, and how much it grips the body. Viscose falls in soft folds, poplin holds a crease, denim and the interfaced waistband keep their line.
 - **Solver** (`lib/drape/solver.ts`): position-based cloth with stretch and bend limits per fabric, seams that pull shut over the first half second, friction against the body and a snug waistband. It runs in a Web Worker so the page stays responsive.
 
-Toggles in the canvas dock: Drape on or off, and the avatar shown or hidden. Limits today: no self-collision, so folds can pass through each other; pockets and sleeve plackets are not sewn yet, and the shirt's button plackets are drawn as a closed centre front; and it is slower and less robust than CLO3D's solver.
+The 3D view always shows the draped garment; the Avatar button hides the body and leaves the garment in its draped shape. The rough model built straight from measurements only appears if a drape fails. Limits today: no self-collision, so folds can pass through each other; pockets and sleeve plackets are not sewn yet, and the shirt's button plackets are drawn as a closed centre front; and it is slower and less robust than CLO3D's solver.
 
 vercel-nedo itself uses a neural cloth solver whose trained weights are licensed for non-commercial research only, so none of its weights or simulation code are used here. The drape below is written from scratch for this project.
 

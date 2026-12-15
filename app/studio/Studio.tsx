@@ -214,7 +214,7 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
   const [preview, setPreview] = useState<PatternPreview | null>(null)
   const [drafting, setDrafting] = useState(false)
   const [turntable, setTurntable] = useState(true)
-  const [drape, setDrape] = useState(true)
+  const drape = true
   const [avatar, setAvatar] = useState(true)
   const [drapeState, setDrapeState] = useState<DrapeState>('off')
   const drapeable = canDrape(spec)
@@ -532,7 +532,7 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
                 ) : null}
                 {drapeable && drape && drapeState === 'error' ? (
                   <div className="drape-status warn" role="status">
-                    The drape failed for this design. Turn Drape off to see the quick model.
+                    The drape failed for this design, so this is the rough preview.
                   </div>
                 ) : null}
               </div>
@@ -556,10 +556,7 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
                 {drapeable ? (
                   <>
                     <span className="dock-sep" aria-hidden="true" />
-                    <button type="button" className={`dock-btn${drape ? ' on' : ''}`} aria-pressed={drape} onClick={() => setDrape((d) => !d)} title="Sew the real pattern pieces on an avatar and let the cloth settle">
-                      Drape
-                    </button>
-                    <button type="button" className={`dock-btn${avatar && drape ? ' on' : ''}`} aria-pressed={avatar && drape} disabled={!drape} onClick={() => setAvatar((a) => !a)} title="Show the avatar">
+                    <button type="button" className={`dock-btn${avatar ? ' on' : ''}`} aria-pressed={avatar} onClick={() => setAvatar((a) => !a)} title="Show or hide the avatar. The garment keeps its draped shape.">
                       Avatar
                     </button>
                   </>

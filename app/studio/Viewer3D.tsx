@@ -418,6 +418,7 @@ export default function Viewer3D(props: Props) {
   const drapeOn = props.drape !== false && canDrape(sp)
   const shape = shapeKey(sp)
   const [draped, setDraped] = useState<{ key: string; model: GarmentModel; live: boolean } | null>(null)
+  const [failed, setFailed] = useState(false)
   const live = useRef<THREE.Mesh[]>([])
   const worker = useRef<Worker | null>(null)
   const jobId = useRef(0)
@@ -448,6 +449,7 @@ export default function Viewer3D(props: Props) {
           s.avatar = avatar
           s.scene.add(avatar)
         }
+        setFailed(false)
         setDraped({ key: m.key, model: m.model, live: true })
       } else if (m.kind === 'frame') {
         let o = 0
@@ -467,6 +469,7 @@ export default function Viewer3D(props: Props) {
         onDrape.current?.('done')
       } else if (m.kind === 'error') {
         setDraped(null)
+        setFailed(true)
         onDrape.current?.('error')
       }
     }
@@ -487,10 +490,11 @@ export default function Viewer3D(props: Props) {
   }, [shape, drapeOn])
   useEffect(() => {
     const s = stage.current
-    if (s?.avatar) s.avatar.visible = drapeOn && props.avatar !== false
-  }, [drapeOn, props.avatar, draped])
-  // Until the first drape arrives, show nothing rather than a different garment.
-  const model = drapeOn ? (draped?.model ?? null) : quick
+    if (s?.avatar) s.avatar.visible = drapeOn && !failed && props.avatar !== false
+  }, [drapeOn, failed, props.avatar, draped])
+  // Until the first drape arrives, show nothing rather than a different garment. The
+  // rough model built straight from measurements is only a fallback when the drape fails.
+  const model = drapeOn && !failed ? (draped?.model ?? null) : quick
 
   // Rebuild the garment when the design changes.
   const framed = useRef('')
