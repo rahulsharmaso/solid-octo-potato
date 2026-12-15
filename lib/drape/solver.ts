@@ -25,6 +25,8 @@ export interface ClothSetup {
   seams: SeamLink[]
   /** Particles held still (a waistband on a hanger, for example) */
   pinned?: number[]
+  /** Per-particle friction against the body, where it differs from the fabric's (a gripping waistband) */
+  grip?: Float64Array
 }
 
 export interface Fabric {
@@ -161,7 +163,7 @@ export class Cloth {
       const my = x[o + 1] - this.prev[o + 1]
       const mz = x[o + 2] - this.prev[o + 2]
       const mn = mx * g[0] + my * g[1] + mz * g[2]
-      const f = this.fabric.friction
+      const f = this.setup.grip?.[p] ?? this.fabric.friction
       x[o] -= (mx - mn * g[0]) * f
       x[o + 1] -= (my - mn * g[1]) * f
       x[o + 2] -= (mz - mn * g[2]) * f

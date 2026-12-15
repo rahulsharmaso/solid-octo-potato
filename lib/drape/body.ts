@@ -91,8 +91,10 @@ export function buildMannequin(b: Body, opts: BodyOptions = {}): Mannequin {
     return { y, a, b: a * k, z }
   }
   const slices: Slice[] = [
-    slice(crotchY - 10, seat * 0.95, 0.62, -6),
-    slice(seatY, seat, 0.7, -10),
+    // Seat and crotch slices sit a little inside the measurement: the thighs blend in
+    // there and bring the outline back to the measured seat.
+    slice(crotchY - 10, seat * 0.62, 0.42, -6),
+    slice(seatY, seat * 0.92, 0.62, -10),
     slice(hipsY, hips, 0.66, -4),
     slice(0, waist, 0.7, 4),
     slice(armpitY * 0.55, (waist + chest) / 2, 0.7, 6),
@@ -132,7 +134,9 @@ export function buildMannequin(b: Body, opts: BodyOptions = {}): Mannequin {
   const upperLeg = b.upperLeg ?? 600
   const knee = b.knee ?? 400
   const ankle = b.ankle ?? 240
-  const hipJoint: V3 = [seat / perimeter(0.7) * 0.48, crotchY + 20, -8]
+  // Thighs touch at the top but must not fuse below the crotch, or the crotch drops
+  // and trousers sewn to the measured rise can't reach round it.
+  const hipJoint: V3 = [Math.max((seat / perimeter(0.7)) * 0.48, upperLeg / TAU + 10), crotchY + 20, -8]
   const kneeY = -(b.waistToKnee ?? 600)
   const ankleY = -(b.waistToFloor ?? 1050) + 70
   const legDir: V3 = [0.035, -1, 0]
