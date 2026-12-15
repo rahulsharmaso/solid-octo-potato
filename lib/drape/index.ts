@@ -120,9 +120,47 @@ interface LayoutCtx {
   pieces: Piece[]
   fabric: Fabric
   /** Outline length between two named points of a piece, the short way round */
-  len: (piece: string, from: string, to: string) => number
+  len: (piece: string, from: string, to: string, via?: string) => number
   /** The outline itself between those points */
-  path: (piece: string, from: string, to: string) => Pt[]
+  path: (piece: string, from: string, to: string, via?: string) => Pt[]
+  points: Landmarks
+}
+
+/** The point a distance s along a polyline. */
+function along(q: Pt[], s: number): Pt {
+  for (let i = 1; i < q.length; i++) {
+    const d = Math.hypot(q[i].x - q[i - 1].x, q[i].y - q[i - 1].y)
+    if (s <= d || i === q.length - 1) {
+      const t = d ? Math.min(1, s / d) : 0
+      return { x: q[i - 1].x + (q[i].x - q[i - 1].x) * t, y: q[i - 1].y + (q[i].y - q[i - 1].y) * t }
+    }
+    s -= d
+  }
+  return q[q.length - 1]
+}
+
+const polyLen = (q: Pt[]) => q.reduce((L, p, i) => (i ? L + Math.hypot(p.x - q[i - 1].x, p.y - q[i - 1].y) : 0), 0)
+
+/** A tube bent at its joints, for a raglan sleeve that runs up the shoulder to the neck. */
+function bentTube(axis: V3[], radius: number | ((s: number) => number)) {
+  const segs = axis.slice(1).map((b, i) => {
+    const a = axis[i]
+    const d: V3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+    const l = Math.hypot(...d)
+    return { a, d: [d[0] / l, d[1] / l, d[2] / l] as V3, l }
+  })
+  return (s: number, around: number): V3 => {
+    const r = typeof radius === 'number' ? radius : radius(s)
+    let i = 0
+    while (i < segs.length - 1 && s > segs[i].l) s -= segs[i++].l
+    const { a, d } = segs[i]
+    const k = d[1]
+    let u: V3 = [-k * d[0], 1 - k * d[1], -k * d[2]]
+    const ul = Math.hypot(...u) || 1
+    u = [u[0] / ul, u[1] / ul, u[2] / ul]
+    const t = around / r
+    return [a[0] + d[0] * s + r * Math.cos(t) * u[0], a[1] + d[1] * s + r * Math.cos(t) * u[1], a[2] + d[2] * s + r * Math.cos(t) * u[2] + r * Math.sin(t)]
+  }
 }
 
 function tshirtLayout({ m, pieces, fabric, len }: LayoutCtx): Layout {
@@ -374,11 +412,190 @@ function trousersLayout({ m, pieces, fabric, len, path }: LayoutCtx): Layout {
   return { instances, seams }
 }
 
+
+/**
+ * Hoodie: raglan body and sleeves, a three-panel hood sewn round the neckline, a rib
+ * band at the hem and rib cuffs. The kangaroo pocket isn't sewn on yet.
+ */
+function hoodieLayout({ m, pieces, fabric, len, path, points }: LayoutCtx): Layout {
+  const front = pieces.find((p) => p.id === 'front')!
+  const sleeve = pieces.find((p) => p.id === 'sleeve')!
+  const half = Math.max(...front.sewLine.map((p) => Math.abs(p.x)))
+  const walk = ellipseWalker(half / 1.38, (half / 1.38) * 0.74, 6)
+  const scale = walk.total / 2 / (2 * half)
+  const lift = 34
+  const Y = (y: number) => m.marks.hps + lift - y
+  const placeTorso = (back: boolean) => (p: Pt): V3 => {
+    const [x, z] = walk.at((back ? -p.x : p.x) * scale, back)
+    return [x, Y(p.y), z]
+  }
+  const keys = (names: string[]) => names.flatMap((n) => [n, `${n}_m`])
+  const P = points as Record<string, Record<string, Pt>>
+
+  // Back neck: a point 30 mm each side of centre back, where the hood's centre panel ends.
+  const backNeck = path('back', 'cbNeck', 'raglanTipBack')
+  const nk = along(backNeck, 30)
+  const backNamed = { ...P.back, nk, nk_m: { x: -nk.x, y: nk.y } }
+
+  // Raglan sleeve: from the neck down the shoulder, then down the arm.
+  const sx = Math.max(...sleeve.sewLine.map((p) => p.x)) - Math.min(...sleeve.sewLine.map((p) => p.x))
+  const r = sx / (Math.PI * 2) + fabric.thickness
+  const top = Math.min(...sleeve.sewLine.map((p) => p.y))
+  const wristY = Math.max(...sleeve.sewLine.map((p) => p.y))
+  const tip = m.marks.shoulderTip
+  const joint: V3 = [tip[0] - 34, tip[1] - 48, tip[2]]
+  const neckPt: V3 = [m.marks.neckR + 18, m.marks.hps + lift - 60, -10]
+  const sleeveTube = (s: 1 | -1) => {
+    // Follow the avatar's own arm, which bends forward at the elbow.
+    const { elbow, wrist } = m.marks
+    const far: V3 = [wrist[0] + (wrist[0] - elbow[0]) * 0.6, wrist[1] + (wrist[1] - elbow[1]) * 0.6, wrist[2] + (wrist[2] - elbow[2]) * 0.6]
+    // Each row of the sleeve goes round once, so the underarm edges start side by side.
+    const rad = (a: number) => {
+      const [lo, hi] = spanAt(sleeve.sewLine, a + top)
+      return Math.max(r * 0.6, (hi - lo) / (Math.PI * 2) + fabric.thickness)
+    }
+    const tube = bentTube([[s * neckPt[0], neckPt[1], neckPt[2]], [s * joint[0], joint[1], joint[2]], [s * elbow[0], elbow[1], elbow[2]], [s * far[0], far[1], far[2]]], rad)
+    // The front of this sleeve is its -x side.
+    return (along_: number, x: number) => tube(along_, -x)
+  }
+  const sleeveKeys = ['raglanTipBack', 'raglanTop', 'raglanTipFront', 'slopeFront', 'bicepsLeft', 'wristLeft', 'wristRight', 'bicepsRight', 'slopeBack']
+  const torsoKeys = ['cfRibbing', 'cbRibbing', 'ribbing', 'armhole', 'armholeHollow', 'raglanTipFront', 'raglanTipBack', 'cfNeck', 'cbNeck']
+  const instances: Instance[] = [
+    { name: 'front', piece: 'front', place: placeTorso(false), keys: keys(torsoKeys) },
+    { name: 'back', piece: 'back', place: placeTorso(true), keys: keys([...torsoKeys, 'nk']), named: backNamed },
+  ]
+  for (const sd of [1, -1] as const) {
+    const t = sleeveTube(sd)
+    instances.push({ name: sd > 0 ? 'sleeveR' : 'sleeveL', piece: 'sleeve', place: (p) => t(p.y - top, p.x), keys: sleeveKeys })
+  }
+  const seams: SeamDef[] = []
+  for (const sd of ['R', 'L'] as Side[]) {
+    const sl = sd === 'R' ? 'sleeveR' : 'sleeveL'
+    seams.push({ a: { from: ['front', 'ribbing', sd], to: ['front', 'armhole', sd] }, b: { from: ['back', 'ribbing', sd], to: ['back', 'armhole', sd] } })
+    seams.push({ a: { from: ['front', 'armhole', sd], to: ['front', 'raglanTipFront', sd], via: ['front', 'armholeHollow', sd] }, b: { from: [sl, 'bicepsLeft'], to: [sl, 'raglanTipFront'], via: [sl, 'slopeFront'] } })
+    seams.push({ a: { from: ['back', 'armhole', sd], to: ['back', 'raglanTipBack', sd], via: ['back', 'armholeHollow', sd] }, b: { from: [sl, 'bicepsRight'], to: [sl, 'raglanTipBack'], via: [sl, 'slopeBack'] } })
+    seams.push({ a: { from: [sl, 'wristLeft'], to: [sl, 'bicepsLeft'] }, b: { from: [sl, 'wristRight'], to: [sl, 'bicepsRight'] } })
+  }
+
+  // Hood: two sides round the head, the centre panel over the crown between them.
+  if (pieces.some((p) => p.id === 'hood-side') && P['hood-side'] && P['hood-center']) {
+    const backPart = len('back', 'cbNeck', 'raglanTipBack') - 30
+    const sleevePart = len('sleeve', 'raglanTipBack', 'raglanTipFront', 'raglanTop')
+    const frontPart = len('front', 'raglanTipFront', 'cfNeck')
+    const bottom = path('hood-side', 'neckEdge', 'frontEdge')
+    const B = polyLen(bottom)
+    const tot = backPart + sleevePart + frontPart
+    const sideNamed = { ...P['hood-side'], hb1: along(bottom, (B * backPart) / tot), hb2: along(bottom, (B * (backPart + sleevePart)) / tot) }
+    const R = 128
+    const hoodSide = (s: 1 | -1) => (p: Pt): V3 => {
+      const th = (p.x - 112) / R
+      return [s * R * Math.cos(th), m.marks.hps + 335 - p.y, -14 + R * Math.sin(th)]
+    }
+    const hk = ['hoodRim', 'hoodTop', 'neckEdge', 'frontEdge', 'hb1', 'hb2']
+    instances.push({ name: 'hoodR', piece: 'hood-side', place: hoodSide(1), keys: hk, named: sideNamed })
+    instances.push({ name: 'hoodL', piece: 'hood-side', place: hoodSide(-1), keys: hk, named: sideNamed })
+    const crown = path('hood-side', 'hoodRim', 'neckEdge', 'hoodTop').map(hoodSide(1))
+    const cum = [0]
+    for (let i = 1; i < crown.length; i++) cum.push(cum[i - 1] + Math.hypot(crown[i][0] - crown[i - 1][0], crown[i][1] - crown[i - 1][1], crown[i][2] - crown[i - 1][2]))
+    const C = P['hood-center']
+    const cl = C.topRight.x - C.topLeft.x
+    const cw = C.bottomLeft.y - C.topLeft.y
+    instances.push({
+      name: 'hoodCenter',
+      piece: 'hood-center',
+      keys: ['topLeft', 'topRight', 'bottomLeft', 'bottomRight'],
+      place: (p) => {
+        const s = (p.x / cl) * cum[cum.length - 1]
+        let i = 0
+        while (i < cum.length - 2 && cum[i + 1] < s) i++
+        const t = (s - cum[i]) / (cum[i + 1] - cum[i] || 1)
+        const q = crown[i].map((v, k) => v + (crown[i + 1][k] - v) * t)
+        // Pulled in from the side's crown towards the middle, then out over the head.
+        return [cw / 2 - p.y, q[1] + 25, q[2] * 1.08]
+      },
+    })
+    for (const sd of ['R', 'L'] as Side[]) {
+      const h = sd === 'R' ? 'hoodR' : 'hoodL'
+      const sl = sd === 'R' ? 'sleeveR' : 'sleeveL'
+      const edge = sd === 'R' ? (['topLeft', 'topRight'] as const) : (['bottomLeft', 'bottomRight'] as const)
+      seams.push({ a: { from: [h, 'hoodRim'], to: [h, 'neckEdge'], via: [h, 'hoodTop'] }, b: { from: ['hoodCenter', edge[0]], to: ['hoodCenter', edge[1]] } })
+      seams.push({ a: { from: [h, 'neckEdge'], to: [h, 'hb1'] }, b: { from: ['back', 'nk', sd], to: ['back', 'raglanTipBack', sd] } })
+      seams.push({ a: { from: [h, 'hb1'], to: [h, 'hb2'] }, b: { from: [sl, 'raglanTipBack'], to: [sl, 'raglanTipFront'], via: [sl, 'raglanTop'] } })
+      seams.push({ a: { from: [h, 'hb2'], to: [h, 'frontEdge'] }, b: { from: ['front', 'raglanTipFront', sd], to: ['front', 'cfNeck'] } })
+    }
+    seams.push({ a: { from: ['hoodCenter', 'topRight'], to: ['hoodCenter', 'bottomRight'] }, b: { from: ['back', 'nk', 'R'], to: ['back', 'nk', 'L'], via: ['back', 'cbNeck'] } })
+  }
+
+  // Rib band at the hem, shown folded: a loop from centre back round to centre back.
+  const hemHalf = len('front', 'cfRibbing', 'ribbing')
+  const hemBack = len('back', 'cbRibbing', 'ribbing')
+  const loop = 2 * (hemHalf + hemBack)
+  const bl = loop * 0.92
+  const bh = 60
+  const k = bl / loop
+  const bandNamed: Record<string, Pt> = {
+    cb0: { x: 0, y: bh },
+    sR: { x: hemBack * k, y: bh },
+    cf: { x: (hemBack + hemHalf) * k, y: bh },
+    sL: { x: (hemBack + 2 * hemHalf) * k, y: bh },
+    cb1: { x: bl, y: bh },
+    t0: { x: 0, y: 0 },
+    t1: { x: bl, y: 0 },
+  }
+  const hemY = Y(P.front?.ribbing?.y ?? 600)
+  instances.push({
+    name: 'band',
+    piece: 'waistband',
+    outline: [bandNamed.t0, bandNamed.t1, bandNamed.cb1, bandNamed.cb0],
+    named: bandNamed,
+    keys: Object.keys(bandNamed),
+    spacing: 8,
+    trim: true,
+    place: (p) => {
+      // cb0 at centre back, walking towards +x.
+      const [x, z] = walk.at((p.x / bl) * walk.total * 0.97, true)
+      return [x, hemY - (bh - p.y) - 3, z]
+    },
+  })
+  seams.push({ a: { from: ['band', 'cb0'], to: ['band', 'sR'] }, b: { from: ['back', 'cbRibbing'], to: ['back', 'ribbing', 'R'] } })
+  seams.push({ a: { from: ['band', 'sR'], to: ['band', 'cf'] }, b: { from: ['front', 'ribbing', 'R'], to: ['front', 'cfRibbing'] } })
+  seams.push({ a: { from: ['band', 'cf'], to: ['band', 'sL'] }, b: { from: ['front', 'cfRibbing'], to: ['front', 'ribbing', 'L'] } })
+  seams.push({ a: { from: ['band', 'sL'], to: ['band', 'cb1'] }, b: { from: ['back', 'ribbing', 'L'], to: ['back', 'cbRibbing'] } })
+  seams.push({ a: { from: ['band', 'cb0'], to: ['band', 't0'] }, b: { from: ['band', 'cb1'], to: ['band', 't1'] } })
+
+  // Rib cuffs, folded, sewn round each wrist.
+  const wrist = len('sleeve', 'wristLeft', 'wristRight')
+  const cfl = wrist * 0.9
+  const ch = 60
+  const cuffNamed: Record<string, Pt> = { c0: { x: 0, y: ch }, c1: { x: cfl, y: ch }, t0: { x: 0, y: 0 }, t1: { x: cfl, y: 0 } }
+  const wl = P.sleeve?.wristLeft
+  const wr = P.sleeve?.wristRight
+  for (const sd of [1, -1] as const) {
+    const t = sleeveTube(sd)
+    const name = sd > 0 ? 'cuffR' : 'cuffL'
+    const sl = sd > 0 ? 'sleeveR' : 'sleeveL'
+    instances.push({
+      name,
+      piece: 'cuff',
+      outline: [cuffNamed.t0, cuffNamed.t1, cuffNamed.c1, cuffNamed.c0],
+      named: cuffNamed,
+      keys: Object.keys(cuffNamed),
+      spacing: 7,
+      trim: true,
+      place: (p) => t(wristY - top + (ch - p.y) + 4, (wl?.x ?? -100) + ((wr?.x ?? 100) - (wl?.x ?? -100)) * (p.x / cfl)),
+    })
+    seams.push({ a: { from: [name, 'c0'], to: [name, 'c1'] }, b: { from: [sl, 'wristLeft'], to: [sl, 'wristRight'] } })
+    seams.push({ a: { from: [name, 'c0'], to: [name, 't0'] }, b: { from: [name, 'c1'], to: [name, 't1'] } })
+  }
+  return { instances, seams }
+}
+
 type LayoutFn = (ctx: LayoutCtx) => Layout
 
 const LAYOUTS: Partial<Record<GarmentSpec['garment'], LayoutFn>> = {
   tshirt: tshirtLayout,
   trousers: trousersLayout,
+  hoodie: hoodieLayout,
 }
 
 export { canDrape } from './support'
@@ -422,7 +639,7 @@ export function setupDrape(spec: GarmentSpec, size?: Size, spacing = 13): DrapeJ
   const fabric = fabricFor(spec)
   // Half-neckline lengths, front and back, to split a neckband in proportion.
   // Outline between two named points, the short way round.
-  const path = (id: string, from: string, to: string): Pt[] => {
+  const path = (id: string, from: string, to: string, via?: string): Pt[] => {
     const pc = sized.pieces.find((p) => p.id === id)
     const a = points[id]?.[from]
     const b = points[id]?.[to]
@@ -444,13 +661,18 @@ export function setupDrape(spec: GarmentSpec, size?: Size, spacing = 13): DrapeJ
     const lenOf = (q: Pt[]) => q.reduce((L, p, i) => (i ? L + Math.hypot(p.x - q[i - 1].x, p.y - q[i - 1].y) : 0), 0)
     const f = walk(1)
     const r = walk(-1)
+    const v = via ? points[id]?.[via] : undefined
+    if (v) {
+      const on = (q: Pt[]) => q.some((p) => Math.hypot(p.x - v.x, p.y - v.y) < 1)
+      if (on(f) !== on(r)) return on(f) ? f : r
+    }
     return lenOf(f) <= lenOf(r) ? f : r
   }
-  const len = (id: string, from: string, to: string) => {
-    const q = path(id, from, to)
+  const len = (id: string, from: string, to: string, via?: string) => {
+    const q = path(id, from, to, via)
     return q.length < 2 ? 1 : q.reduce((L, p, i) => (i ? L + Math.hypot(p.x - q[i - 1].x, p.y - q[i - 1].y) : 0), 0)
   }
-  const layout = layoutFor({ m: body, pieces: sized.pieces, fabric, len, path })
+  const layout = layoutFor({ m: body, pieces: sized.pieces, fabric, len, path, points })
 
   const marks: Landmarks = points
   const meshes: DrapeJob['meshes'] = []

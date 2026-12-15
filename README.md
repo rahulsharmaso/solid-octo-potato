@@ -35,9 +35,20 @@ The studio shows no prices. Costing code stays in `lib/costing.ts` for later fac
 
 ### How the 3D view works
 
-`lib/three/model.ts` builds each garment as a few surfaces (body, sleeves, hood, collar, legs, ribbing) from the same body measurements and choices that drive the pattern. `app/studio/Viewer3D.tsx` draws them with [three.js](https://threejs.org) (MIT) over WebGL, so it runs in any current browser. Every opening is folded back on itself with real thickness (2 to 5 mm by fabric) and a stitch groove, the body and sleeves carry soft drape folds that grow toward the hem, and each fabric gets a bump map of its knit or weave at true scale (jersey loops, rib, twill, denim, cord, poplin, oxford, linen). The inside of the garment is drawn darker, as it sits in shadow. It is still a preview of shape and print, not a cloth simulation.
+`lib/three/model.ts` builds each garment as a few surfaces (body, sleeves, hood, collar, legs, ribbing) from the same body measurements and choices that drive the pattern. `app/studio/Viewer3D.tsx` draws them with [three.js](https://threejs.org) (MIT) over WebGL, so it runs in any current browser. Every opening is folded back on itself with real thickness (2 to 5 mm by fabric) and a stitch groove, the body and sleeves carry soft drape folds that grow toward the hem, and each fabric gets a bump map of its knit or weave at true scale (jersey loops, rib, twill, denim, cord, poplin, oxford, linen). The inside of the garment is drawn darker, as it sits in shadow. This quick model is what you see for the shirt, and when Drape is off.
 
-vercel-nedo itself uses a neural cloth solver whose trained weights are licensed for non-commercial research only, so none of its weights or simulation code are used here. A licensed or in-house cloth simulator can replace the static shapes later without changing the rest of the studio.
+### Drape: sewing the real pieces
+
+For the T-shirt, hoodie and chinos the 3D view sews the actual FreeSewing pattern pieces, the same ones you export, onto an avatar and lets the cloth settle, the way CLO3D does. Change a measurement, the fit or a detail, by hand or through the assistant, and it re-drapes from the new pieces.
+
+- **Avatar** (`lib/drape/body.ts`): built from the body measurements as smooth ellipse slices for the torso and capsules for neck, head, arms and legs, then baked into a signed distance grid for fast collision. No scanned body or third-party weights.
+- **Pieces** (`lib/drape/mesh.ts`): each flat piece is triangulated inside its sewing line.
+- **Placement and seams** (`lib/drape/index.ts`): each garment has a layout that wraps its pieces round the avatar and lists which edges sew to which, by the pattern's own landmarks (side seams, raglan joins, hood crown, crotch, rib bands and cuffs).
+- **Solver** (`lib/drape/solver.ts`): position-based cloth with stretch and bend limits per fabric, seams that pull shut over the first half second, friction against the body and a snug waistband. It runs in a Web Worker so the page stays responsive.
+
+Toggles in the canvas dock: Drape on or off, and the avatar shown or hidden. Limits today: no self-collision, so folds can pass through each other; pockets, plackets and the shirt are not sewn yet; and it is slower and less robust than CLO3D's solver.
+
+vercel-nedo itself uses a neural cloth solver whose trained weights are licensed for non-commercial research only, so none of its weights or simulation code are used here. The drape below is written from scratch for this project.
 
 ## Why FreeSewing
 
@@ -96,7 +107,7 @@ See [docs/deploy-vercel.md](docs/deploy-vercel.md). The build passes; deploying 
 - Size charts are FreeSewing's men's and women's measurement sets, not an Indian chart. You can edit every value in the Sizes panel.
 - Fabric, print and CMT prices in `data/fabrics.json` are placeholders and are not shown anywhere yet.
 - DXF not yet tested in a factory CAD system.
-- The 3D view is a shaped surface with modelled hems, stitch lines and folds, not a cloth simulation: the folds don't respond to gravity or movement. Photoreal drape needs a cloth solver or garments made in CLO3D or Marvelous Designer. What that would take: [docs/architecture.md](docs/architecture.md).
+- Drape covers the T-shirt, hoodie and chinos. The shirt still uses the quick shaped model, and the hoodie's kangaroo pocket and the chinos' pockets are not sewn on. The cloth has no self-collision yet.
 - No accounts, server storage or payments. Saved designs live in the browser.
 - Built and tested without a real browser. Check the 3D view and layout on a desktop and a phone before showing it to brands.
 

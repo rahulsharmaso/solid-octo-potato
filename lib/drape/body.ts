@@ -52,6 +52,8 @@ export interface Mannequin {
     neckR: number
     shoulderTip: V3 // right side, x > 0
     armDir: V3 // unit vector down the right arm
+    elbow: V3 // right side
+    wrist: V3 // right side
     armpitY: number
     waistY: number
     hipsY: number
@@ -123,11 +125,13 @@ export function buildMannequin(b: Body, opts: BodyOptions = {}): Mannequin {
   const fore = (b.shoulderToWrist ?? 630) - upper
   const rBi = (b.biceps ?? 330) / TAU
   const rWr = (b.wrist ?? 175) / TAU
+  const elbow: V3 = [joint[0] + armDir[0] * upper, joint[1] + armDir[1] * upper, joint[2] + 20]
+  const wristPt: V3 = [elbow[0] + armDir[0] * fore * 0.85, elbow[1] + armDir[1] * fore * 0.85 - fore * 0.15, elbow[2] + 60]
   if (opts.arms !== false)
     for (const s of [1, -1]) {
       const a: V3 = [s * joint[0], joint[1], joint[2]]
-      const e: V3 = [a[0] + s * armDir[0] * upper, a[1] + armDir[1] * upper, a[2] + 20]
-      const w: V3 = [e[0] + s * armDir[0] * fore * 0.85, e[1] + armDir[1] * fore * 0.85 - fore * 0.15, e[2] + 60]
+      const e: V3 = [s * elbow[0], elbow[1], elbow[2]]
+      const w: V3 = [s * wristPt[0], wristPt[1], wristPt[2]]
       capsules.push({ a, b: e, ra: rBi * 1.05, rb: rBi * 0.8 })
       capsules.push({ a: e, b: w, ra: rBi * 0.8, rb: rWr })
     }
@@ -199,6 +203,8 @@ export function buildMannequin(b: Body, opts: BodyOptions = {}): Mannequin {
       neckR,
       shoulderTip: [tipX, tipTopY, -10],
       armDir,
+      elbow,
+      wrist: wristPt,
       armpitY,
       waistY: 0,
       hipsY,
