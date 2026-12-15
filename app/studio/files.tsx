@@ -79,7 +79,7 @@ export function ExportMenu({ spec, preview, onToast }: { spec: GarmentSpec; prev
               ))}
             </ul>
           ) : null}
-          {FILES.filter((f) => f.format !== 'print' || spec.print.method !== 'none').map((f) => (
+          {FILES.filter((f) => f.format !== 'print' || spec.print.method !== 'none' || spec.graphics.length > 0).map((f) => (
             <button key={f.format} type="button" role="menuitem" disabled={!preview?.ok || !!busy} onClick={() => download(f.format)}>
               <span>{busy === f.format ? 'Preparing…' : f.label}</span>
               <span className="ext">{f.format === 'svg' || f.format === 'print' ? `${middle} · ${f.ext}` : f.ext}</span>

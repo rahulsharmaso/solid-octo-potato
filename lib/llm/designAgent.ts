@@ -17,7 +17,8 @@ const AgentOutput = z.object({
 function agentView(spec: GarmentSpec) {
   const { adjust: _a, sizeChartOverrides: _o, ...rest } = spec
   const { imageDataUrl: _i, ...artwork } = spec.artwork
-  return { ...rest, artwork }
+  const graphics = spec.graphics.map(({ imageDataUrl: _g, ...g }) => g)
+  return { ...rest, artwork, graphics }
 }
 
 /** Put back what the model can't see. Pattern tweaks are reset when the garment changes. */
@@ -26,6 +27,12 @@ export function mergeAgentSpec(current: GarmentSpec, next: z.infer<typeof AgentS
   return GarmentSpecSchema.parse({
     ...next,
     artwork: { ...next.artwork, imageDataUrl: next.artwork.source === 'upload' ? current.artwork.imageDataUrl : undefined },
+    // Images stay with the id they were placed under; an image the model made up has nothing to show, so it is dropped.
+    graphics: next.graphics.flatMap((g) => {
+      if (g.kind === 'text') return [g]
+      const img = current.graphics.find((c) => c.id === g.id && c.kind === 'image')?.imageDataUrl
+      return img ? [{ ...g, imageDataUrl: img }] : []
+    }),
     adjust: sameGarment ? current.adjust : {},
     sizeChartOverrides: current.sizeChartOverrides,
   })

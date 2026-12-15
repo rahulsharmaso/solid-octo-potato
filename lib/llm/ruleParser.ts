@@ -116,7 +116,23 @@ export function ruleParse(text: string, current: GarmentSpec): { spec: GarmentSp
     if (/wide waistband/.test(t)) detail('trousers', { waistband: 'wide' }, 'wide waistband')
   }
 
-  if (/rayon|viscose/.test(t) && garment === 'shirt') set('shellFabricId', 'viscose-rayon-120', 'viscose rayon')
+  const NAMED: [RegExp, string, string][] = [
+    [/\bdenim|jeans?\b/, 'denim-12oz', 'denim'],
+    [/corduroy|\bcords?\b/, 'corduroy-300', 'corduroy'],
+    [/linen/, garment === 'trousers' ? 'linen-220' : 'linen-160', 'linen'],
+    [/oxford/, 'oxford-140', 'oxford cotton'],
+    [/chambray/, 'chambray-130', 'chambray'],
+    [/flannel/, 'flannel-170', 'cotton flannel'],
+    [/seersucker/, 'seersucker-120', 'seersucker'],
+    [/pique|piqué|polo/, 'pique-220', 'cotton piqué'],
+    [/heavy ?weight|heavy cotton|thick/, garment === 'hoodie' ? 'cotton-fleece-400' : garment === 'tshirt' ? 'cotton-jersey-240' : garment === 'trousers' ? 'cotton-twill-300' : '', 'heavyweight cotton'],
+    [/organic/, garment === 'hoodie' ? 'organic-terry-340' : 'organic-jersey-180', 'organic cotton'],
+    [/waffle/, 'waffle-260', 'waffle knit'],
+    [/suiting|wool/, 'suiting-260', 'wool-blend suiting'],
+  ]
+  const named = NAMED.find(([re, id]) => re.test(t) && id && fabrics.fabrics.some((f) => f.id === id && f.garments.includes(garment)))
+  if (named) set('shellFabricId', named[1], named[2])
+  else if (/rayon|viscose/.test(t) && garment === 'shirt') set('shellFabricId', 'viscose-rayon-120', 'viscose rayon')
   else if (/cotton/.test(t)) set('shellFabricId', COTTON_FABRIC[garment], 'cotton fabric')
   else if (garment === 'hoodie' && /french terry|loop ?knit|terry/.test(t)) set('shellFabricId', 'poly-loopknit-260', 'polyester French terry')
   else if (/polyester|\bpoly\b|fleece/.test(t)) set('shellFabricId', POLY_FABRIC[garment], 'polyester fabric')
@@ -137,6 +153,29 @@ export function ruleParse(text: string, current: GarmentSpec): { spec: GarmentSp
     set('artwork', { ...spec.artwork, placement: { area, widthMm: area === 'chest-left' ? 90 : area === 'full-front' ? 340 : 240 } }, 'print placement')
   } else if (/no print|plain|blank|solid colou?r/.test(t)) {
     set('print', { method: 'none', description: '' }, 'no print')
+  }
+
+  // Quoted words to print: add "SUMMER" on the back.
+  const words = text.match(/(?:add|write|put|print|text)\s+(?:the\s+)?(?:text\s+|words?\s+)?["“']([^"”']{1,60})["”']/i)?.[1]?.trim()
+  if (words) {
+    const back = /\bback\b/.test(t)
+    const base = COLOR_HEX[spec.colors[0]] ?? spec.colors[0]
+    const light = /^#/.test(base) && Number.parseInt(base.slice(1, 3), 16) + Number.parseInt(base.slice(3, 5), 16) + Number.parseInt(base.slice(5, 7), 16) > 380
+    const w = Math.min(280, Math.max(80, words.length * 24))
+    const g = {
+      id: `t${(spec.graphics.length + 1).toString(36)}${Date.now().toString(36).slice(-3)}`,
+      side: back ? ('back' as const) : ('front' as const),
+      kind: 'text' as const,
+      x: 0,
+      y: garment === 'trousers' ? 120 : back ? 150 : 130,
+      w,
+      h: Math.round(w / Math.max(1.5, words.length * 0.6)),
+      rotation: 0,
+      text: words,
+      font: 'bold' as const,
+      color: light ? '#16161a' : '#f4f4f0',
+    }
+    set('graphics', [...spec.graphics, g], `"${words}" on the ${g.side}`)
   }
 
   if (motif) {

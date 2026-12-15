@@ -1,7 +1,8 @@
 import { type Pt, bbox } from '../engine/geometry'
 import type { PatternSet, Piece, SizedPattern } from '../engine/pattern'
 import { placementArt, printDefs } from '../print/motifs'
-import type { GarmentSpec } from '../spec/schema'
+import { graphicSvg } from '../graphics'
+import type { GarmentSpec, Graphic } from '../spec/schema'
 import { layoutPieces } from './layout'
 
 const f = (n: number) => (Math.round(n * 100) / 100).toString()
@@ -60,6 +61,75 @@ export function placementBox(spec: GarmentSpec, sized: SizedPattern): PlacementB
   return { pieceId: piece.id, x, y, w, h, fromTopMm: Math.round(y - b.minY) }
 }
 
+/** True when the style has anything to print. */
+export function hasPrint(spec: GarmentSpec): boolean {
+  return spec.print.method !== 'none' || spec.graphics.length > 0
+}
+
+/**
+ * Which piece a canvas graphic lands on, and where its origin is on that piece:
+ * the centre line at the top of the sew line. Shirt fronts and trouser legs are
+ * halves, so the graphic goes on the half its centre sits over.
+ */
+function graphicTarget(spec: GarmentSpec, sized: SizedPattern, g: Graphic): { piece: Piece; ox: number; oy: number; approx: boolean } | undefined {
+  let id: string = g.side
+  if (spec.garment === 'shirt' && g.side === 'front') id = g.x >= 0 ? 'front-left' : 'front-right'
+  const piece = sized.pieces.find((p) => p.id === id)
+  if (!piece) return undefined
+  const b = bbox(piece.sewLine)
+  if (piece.unfolded) return { piece, ox: piece.grainline[0].x, oy: b.minY, approx: false }
+  return { piece, ox: b.minX + b.width / 2 - g.x, oy: b.minY, approx: true }
+}
+
+/** Front and back pieces with the canvas graphics on them, at 1:1. */
+function graphicsSheet(spec: GarmentSpec, sized: SizedPattern, rollWidth: number): string {
+  const groups = new Map<string, { piece: Piece; items: { g: Graphic; ox: number; oy: number; approx: boolean }[] }>()
+  for (const g of spec.graphics) {
+    const t = graphicTarget(spec, sized, g)
+    if (!t) continue
+    const e = groups.get(t.piece.id) ?? { piece: t.piece, items: [] }
+    e.items.push({ g, ox: t.ox, oy: t.oy, approx: t.approx })
+    groups.set(t.piece.id, e)
+  }
+  const list = [...groups.values()]
+  const layout = layoutPieces(
+    list.map((x) => x.piece),
+    rollWidth,
+  )
+  const notes: string[] = []
+  const W = layout.width
+  const H = layout.height + 40 + spec.graphics.length * 9
+  const out: string[] = [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${f(W)}mm" height="${f(H)}mm" viewBox="0 0 ${f(W)} ${f(H)}">`,
+    `<text x="20" y="18" font-size="10" font-weight="bold" font-family="Helvetica,Arial,sans-serif">${esc(spec.styleName)} · Placed prints · Size ${sized.size}</text>`,
+  ]
+  layout.placed.forEach((pl, i) => {
+    const grp = list.find((x) => x.piece.id === pl.piece.id)
+    if (!grp) return
+    out.push(
+      `<clipPath id="gp${i}"><polygon points="${poly(pl.piece.cutLine, pl.dx, pl.dy)}"/></clipPath>`,
+      `<polygon points="${poly(pl.piece.cutLine, pl.dx, pl.dy)}" fill="#fdfcf7" stroke="#111" stroke-width="0.6"/>`,
+      `<polygon points="${poly(pl.piece.sewLine, pl.dx, pl.dy)}" fill="none" stroke="#2563eb" stroke-width="0.4" stroke-dasharray="4 2"/>`,
+    )
+    for (const it of grp.items) {
+      const ox = it.ox + pl.dx
+      const oy = it.oy + pl.dy
+      const x = ox + it.g.x - it.g.w / 2
+      const y = oy + it.g.y
+      out.push(
+        `<g clip-path="url(#gp${i})">${graphicSvg(it.g, ox, oy)}</g>`,
+        `<rect x="${f(x)}" y="${f(y)}" width="${f(it.g.w)}" height="${f(it.g.h)}" fill="none" stroke="#dc2626" stroke-width="0.5"${it.g.rotation ? ` transform="rotate(${it.g.rotation} ${f(ox + it.g.x)} ${f(y + it.g.h / 2)})"` : ''}/>`,
+      )
+      const what = it.g.kind === 'text' ? `text "${it.g.text}"` : 'image'
+      const side = it.g.x === 0 ? 'centred' : `${Math.abs(Math.round(it.g.x))} mm ${it.g.x > 0 ? 'right' : 'left'} of centre as seen`
+      notes.push(`${pl.piece.name}: ${what}, ${Math.round(it.g.w)} x ${Math.round(it.g.h)} mm, top ${Math.round(it.g.y)} mm below the top of the sew line, ${side}${it.g.rotation ? `, turned ${Math.round(it.g.rotation)}°` : ''}${it.approx ? ' (position on this half to be confirmed)' : ''}.`)
+    }
+  })
+  notes.forEach((t, k) => out.push(`<text x="20" y="${f(layout.height + 34 + k * 9)}" font-size="6.5" font-family="Helvetica,Arial,sans-serif">${esc(t)}</text>`))
+  out.push('</svg>')
+  return out.join('\n')
+}
+
 /**
  * Print-ready file at 1:1 (mm). For sublimation: every printed piece, filled with
  * the repeat and clipped to its cut line, laid out for the printer's RIP.
@@ -69,6 +139,7 @@ export function renderPrintSvg(set: PatternSet, sized: SizedPattern, rollWidth =
   const spec = set.spec
   const art = spec.artwork
   const out: string[] = []
+  if (spec.print.method !== 'sublimation-all-over' && spec.graphics.length) return graphicsSheet(spec, sized, rollWidth)
   if (spec.print.method === 'screen-print-placement') {
     const box = placementBox(spec, sized)
     const piece = sized.pieces.find((p) => p.id === box?.pieceId)
@@ -107,7 +178,12 @@ export function renderPrintSvg(set: PatternSet, sized: SizedPattern, rollWidth =
   layout.placed.forEach((pl, i) => {
     const b = bbox(pl.piece.cutLine)
     out.push(
-      `<g clip-path="url(#c${i})"><rect x="${f(b.minX + pl.dx - 5)}" y="${f(b.minY + pl.dy - 5)}" width="${f(b.width + 10)}" height="${f(b.height + 10)}" fill="${art.source === 'none' ? '#ffffff' : 'url(#art)'}"/></g>`,
+      `<g clip-path="url(#c${i})"><rect x="${f(b.minX + pl.dx - 5)}" y="${f(b.minY + pl.dy - 5)}" width="${f(b.width + 10)}" height="${f(b.height + 10)}" fill="${art.source === 'none' ? '#ffffff' : 'url(#art)'}"/>${spec.graphics
+        .map((g) => {
+          const t = graphicTarget(spec, sized, g)
+          return t && t.piece.id === pl.piece.id ? graphicSvg(g, t.ox + pl.dx, t.oy + pl.dy) : ''
+        })
+        .join('')}</g>`,
       `<polygon points="${poly(pl.piece.cutLine, pl.dx, pl.dy)}" fill="none" stroke="#111" stroke-width="0.3"/>`,
       `<text x="${f(b.minX + pl.dx + 4)}" y="${f(b.minY + pl.dy + 10)}" font-size="5" font-family="Helvetica,Arial,sans-serif" fill="#111" stroke="#fff" stroke-width="0.6" paint-order="stroke">${esc(pl.piece.name)} ${sized.size}${pl.piece.id.endsWith('-mirror') ? ' (mirror)' : ''}</text>`,
     )

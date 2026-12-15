@@ -1,5 +1,5 @@
 import sizeCharts from '../../data/size-charts.json'
-import type { GarmentSpec, Size } from '../spec/schema'
+import type { GarmentSpec, Graphic, Size } from '../spec/schema'
 
 /**
  * 3D garment shapes for the studio viewer, built from the spec and the size chart.
@@ -23,6 +23,10 @@ export interface Part {
   /** UVs in millimetres of fabric, so a print repeat can be set to its real size. */
   uvs: number[]
   indices: number[]
+  /** Light multiplier per vertex: deeper in a fold, or inside a hem, is darker. */
+  shade: number[]
+  /** True when front faces point out of the garment, so the inside can be drawn darker. */
+  outward: boolean
 }
 
 export interface Stroke {
@@ -39,7 +43,7 @@ export interface Stroke {
  * Strokes are in decal millimetres, origin at the top left, y down.
  */
 export interface Decal {
-  kind: 'art' | 'stitch'
+  kind: 'art' | 'stitch' | 'graphic'
   side: 'front' | 'back'
   targets: string[]
   x: number
@@ -47,6 +51,24 @@ export interface Decal {
   w: number
   h: number
   strokes?: Stroke[]
+  /** For kind graphic: the text or image placed on the design canvas, and its turn in degrees */
+  graphic?: Graphic
+  rotation?: number
+}
+
+/** Graphics from the design canvas, measured from the centre line at the neck point (or waistband top) at height `top`. */
+function graphicDecals(spec: GarmentSpec, targets: string[], top: number): Decal[] {
+  return spec.graphics.map((g) => ({
+    kind: 'graphic' as const,
+    side: g.side,
+    targets,
+    x: g.side === 'front' ? g.x : -g.x,
+    y: top - g.y - g.h / 2,
+    w: g.w,
+    h: g.h,
+    graphic: g,
+    rotation: g.rotation,
+  }))
 }
 
 export interface GarmentModel {
@@ -99,14 +121,16 @@ export function bodyFor(spec: GarmentSpec): Body {
  * A surface from rows of points. Rows run along the garment (hem to top), columns
  * around it. Closed grids repeat the first column so the UV seam stays clean.
  */
-function grid(name: string, material: PartMaterial, rows: Vec3[][], closed: boolean, printable = material === 'shell'): Part {
+function grid(name: string, material: PartMaterial, rows: Vec3[][], closed: boolean, printable = material === 'shell', shadeRows?: number[][], voteRows?: [number, number]): Part {
   const cols = rows[0].length + (closed ? 1 : 0)
   const positions: number[] = []
   const uvs: number[] = []
   const indices: number[] = []
+  const shade: number[] = []
   const vAcc = new Array<number>(cols).fill(0)
   rows.forEach((row0, i) => {
     const row = closed ? [...row0, row0[0]] : row0
+    const sh = shadeRows?.[i]
     let u = 0
     row.forEach((p, j) => {
       if (j > 0) u += dist(row[j - 1], p)
@@ -116,6 +140,7 @@ function grid(name: string, material: PartMaterial, rows: Vec3[][], closed: bool
       }
       positions.push(p[0], p[1], p[2])
       uvs.push(u, vAcc[j])
+      shade.push(sh ? sh[closed && j === row0.length ? 0 : j] : 1)
     })
   })
   for (let i = 0; i < rows.length - 1; i++)
@@ -126,7 +151,88 @@ function grid(name: string, material: PartMaterial, rows: Vec3[][], closed: bool
       const d = c + 1
       indices.push(a, c, b, b, c, d)
     }
-  return { name, material, printable, positions, uvs, indices }
+  // On a closed surface, turn the faces so their front side looks away from the
+  // middle of each row: out of the garment. The inside can then be shaded apart.
+  let vote = 0
+  if (closed) {
+    const centres = rows.map((r) => mul(r.reduce((m, q) => add(m, q), [0, 0, 0] as Vec3), 1 / r.length))
+    const P = (k: number): Vec3 => [positions[k * 3], positions[k * 3 + 1], positions[k * 3 + 2]]
+    for (let t = 0; t < indices.length; t += 3) {
+      // Only the outer layer votes: a folded hem's facing points the other way.
+      const ri = Math.floor(indices[t] / cols)
+      if (voteRows && (ri < voteRows[0] || ri >= voteRows[1])) continue
+      const A = P(indices[t])
+      const n = cross(sub(P(indices[t + 1]), A), sub(P(indices[t + 2]), A))
+      const ci = Math.floor(indices[t] / cols)
+      const area = Math.hypot(n[0], n[1], n[2])
+      const out = sub(A, centres[ci])
+      const ol = Math.hypot(out[0], out[1], out[2]) || 1
+      vote += (n[0] * out[0] + n[1] * out[1] + n[2] * out[2]) / ol / (area || 1) * area
+    }
+    if (vote < 0) for (let t = 0; t < indices.length; t += 3) [indices[t + 1], indices[t + 2]] = [indices[t + 2], indices[t + 1]]
+  }
+  return { name, material, printable, positions, uvs, indices, shade, outward: closed }
+}
+
+/** A fold shape from a seed: a few soft waves around the garment, the same every time. */
+function drape(seed: number, ks: number[]) {
+  let x = seed * 9301 + 49297
+  const rnd = () => ((x = (x * 9301 + 49297) % 233280) / 233280)
+  const waves = ks.map((k, i) => ({ k, ph: rnd() * TAU, drift: (rnd() - 0.5) * 1.6, a: 1 / (1 + i * 0.55) }))
+  const norm = waves.reduce((m, w) => m + w.a, 0)
+  // Cloth hangs in round crests and narrower valleys.
+  return (theta: number, along: number) => {
+    let v = 0
+    for (const w of waves) v += w.a * Math.sin(w.k * theta + w.ph + w.drift * along)
+    v /= norm
+    return v > 0 ? v ** 0.8 : -((-v) ** 1.25)
+  }
+}
+
+/** A row of thread pulled into the cloth: a shallow groove that reads as a stitch line. */
+const groove = (d: number, lines: number[], width = 1.3) => lines.reduce((m, l) => m + Math.exp(-(((d - l) / width) ** 2)), 0)
+
+/**
+ * A folded edge with real thickness. rows[0] is the cut edge and rows[1..] run into
+ * the garment. Returns rows that roll around the edge and run back up the inside as
+ * a facing, ready to sit on the far side of the edge row. `hint` picks which side is out.
+ */
+function hemLip(rows: Vec3[][], thick: number, depth: number, hint?: (p: Vec3, c: Vec3) => Vec3): { rows: Vec3[][]; shade: number[][] } {
+  const edge = rows[0]
+  const n = edge.length
+  const c = mul(edge.reduce((m, q) => add(m, q), [0, 0, 0] as Vec3), 1 / n)
+  const A = edge.map((p, j) => norm(sub(rows[1][j], p)))
+  const N = edge.map((p, j) => {
+    const tan = sub(edge[(j + 1) % n], edge[(j - 1 + n) % n])
+    let nn = norm(cross(tan, A[j]))
+    const h = hint ? hint(p, c) : sub(p, c)
+    if (nn[0] * h[0] + nn[1] * h[1] + nn[2] * h[2] < 0) nn = mul(nn, -1)
+    return nn
+  })
+  // Walk down each column to a distance from the edge.
+  const at = (j: number, s: number): Vec3 => {
+    let left = s
+    for (let i = 1; i < rows.length; i++) {
+      const d = dist(rows[i - 1][j], rows[i][j])
+      if (left <= d) return lerp3(rows[i - 1][j], rows[i][j], left / (d || 1))
+      left -= d
+    }
+    return rows[rows.length - 1][j]
+  }
+  const r = thick / 2
+  const out: Vec3[][] = []
+  const shade: number[][] = []
+  for (const f of [0.25, 0.5, 0.75, 1]) {
+    const phi = f * Math.PI
+    out.push(edge.map((p, j) => add(add(p, mul(N[j], -r + r * Math.cos(phi))), mul(A[j], -r * Math.sin(phi)))))
+    shade.push(new Array(n).fill(1 - 0.12 * f))
+  }
+  if (depth > 0)
+    for (const f of [0.35, 0.7, 1]) {
+      out.push(edge.map((_, j) => add(at(j, depth * f), mul(N[j], -thick * (f === 1 ? 0.8 : 1)))))
+      shade.push(new Array(n).fill(0.78))
+    }
+  return { rows: out, shade }
 }
 
 /** A tube along a polyline, for drawcords. */
@@ -152,9 +258,17 @@ function plate(name: string, material: PartMaterial, centre: Vec3, normal: Vec3,
 }
 
 /** Split rows into a shell part and a trim part at a row index (the boundary row is shared). */
-function splitRows(name: string, rows: Vec3[][], from: number, to: number, material: PartMaterial, closed = true): Part | null {
-  const r = rows.slice(Math.max(0, from), Math.min(rows.length, to + 1))
-  return r.length >= 2 ? grid(name, material, r, closed) : null
+function splitRows(name: string, rows: Vec3[][], from: number, to: number, material: PartMaterial, closed = true, shade?: number[][], vote?: [number, number]): Part | null {
+  const a = Math.max(0, from)
+  const b = Math.min(rows.length, to + 1)
+  const r = rows.slice(a, b)
+  let v: [number, number] | undefined
+  if (vote) {
+    const lo = Math.max(vote[0], a) - a
+    const hi = Math.min(vote[1], b) - a
+    if (hi - lo >= 2) v = [lo, hi - 1]
+  }
+  return r.length >= 2 ? grid(name, material, r, closed, material === 'shell', shade?.slice(a, b), v) : null
 }
 
 const RIB = { narrow: 50, standard: 70, wide: 95 } as const
@@ -226,6 +340,28 @@ function topModel(spec: GarmentSpec, b: Body): GarmentModel {
   const band = g === 'hoodie' ? RIB[spec.details.hoodie.ribbing] : 0
   const curved = g === 'shirt' && spec.details.shirt.hem === 'curved'
 
+  // Cloth: knits hang softer than wovens, and heavier knits fold in fewer, bigger waves.
+  const fab = spec.shellFabricId
+  const heavy = /fleece|terry|scuba|loopknit|waffle/.test(fab)
+  const woven = g === 'shirt'
+  const A0 = clamp(4.5 + ease * 0.04, 4.5, 17) * (heavy ? 1.15 : woven ? 0.85 : 1)
+  const fold = drape(g.length * 7 + spec.fit.length * 3 + spec.length.length, heavy ? [4, 7, 10] : woven ? [5, 9, 12] : [5, 8, 13])
+  // Folds gather at the sides and the back; the front hangs flatter, where prints go.
+  const sideW = (t: number) => {
+    const c = Math.abs(Math.cos(t)) ** 1.4
+    return c + (1 - c) * (Math.sin(t) >= 0 ? (g === 'hoodie' ? 0.18 : 0.35) : 0.65)
+  }
+  const ampAt = (y: number) => {
+    if (band) return y <= band ? 0 : A0 * smooth(band, band + 25, y) * ((1 - smooth(band, yA * 0.85, y)) ** 1.1 * 0.85 + 0.15)
+    return A0 * ((1 - smooth(0, yA * 0.85, y)) ** 1.2 * 0.88 + 0.12)
+  }
+  // The hem: folded up inside and held by a stitch line (twin needle on knits).
+  const hem = band
+    ? { thick: heavy ? 5 : 4, depth: band - 6, lines: [] as number[], dent: 0 }
+    : woven
+      ? { thick: 1.8, depth: 9, lines: [6], dent: 0.45 }
+      : { thick: heavy ? 3.6 : 2.4, depth: 22, lines: [15, 21], dent: 0.6 }
+
   const N = 72
   const thetas = Array.from({ length: N }, (_, j) => (j / N) * TAU)
   const circAt = (y: number) => {
@@ -236,22 +372,39 @@ function topModel(spec: GarmentSpec, b: Body): GarmentModel {
     return c * (1 - pinch)
   }
   const halfWidth = (y: number) => circAt(y) / per
+  const ringShade: number[][] = []
   const ring = (y: number, hemRise = 0): Vec3[] => {
     const a = halfWidth(y)
-    return thetas.map((t) => {
+    const amp = ampAt(y)
+    const gr = groove(y, hem.lines)
+    const wave = amp * 0.35 * (1 - smooth(0, 70, y))
+    const shade: number[] = []
+    const row = thetas.map((t) => {
       const [x, z] = sePoint(t, a, a * kf, a * kb)
-      return [x, y + hemRise * Math.cos(t) ** 2, z]
+      const f = fold(t, y / 300) * sideW(t)
+      const rad = Math.hypot(x, z) || 1
+      const k = 1 + (amp * f - gr * hem.dent) / rad
+      shade.push(Math.min(1.05, (1 + 0.08 * f * Math.min(1, amp / 4)) * (1 - 0.28 * Math.min(1, gr))))
+      return [x * k, y + hemRise * Math.cos(t) ** 2 + wave * f, z * k] as Vec3
     })
+    ringShade.push(shade)
+    return row
   }
 
-  // Body: hem to underarm, straight sides.
+  // Body: hem to underarm, straight sides; extra rows where the hem and its stitching are.
   const ys: number[] = []
   if (band) ys.push(0, band * 0.5, band, band + 8)
-  else ys.push(0)
+  else {
+    ys.push(0, 1.5, 3.5, 7, 11)
+    for (const l of hem.lines) ys.push(l - 3, l - 1.6, l - 0.7, l, l + 0.7, l + 1.6, l + 3)
+    ys.push(hem.depth + 8, hem.depth + 20)
+  }
   const start = band ? band + 8 : 0
   const steps = 22
   for (let i = 1; i <= steps; i++) ys.push(lerp(start, yA, i / steps))
-  const bodyRows = ys.map((y) => ring(y, curved ? 70 * (1 - smooth(0, yA * 0.3, y)) : 0))
+  ys.sort((p, q) => p - q)
+  const ysU = ys.filter((y, i) => i === 0 || y - ys[i - 1] > 0.5)
+  const bodyRows = ysU.map((y) => ring(y, curved ? 70 * (1 - smooth(0, yA * 0.3, y)) : 0))
   const bandRows = band ? 2 : -1
 
   // The neckline, and the shoulder seam: a straight line from the side of the
@@ -289,13 +442,18 @@ function topModel(spec: GarmentSpec, b: Body): GarmentModel {
     )
   }
   const torsoRows = [...bodyRows, ...yokeRows]
-  if (bandRows > 0) parts.push(splitRows('hem', torsoRows, 0, bandRows, 'trim')!)
-  parts.push(splitRows('torso', torsoRows, Math.max(0, bandRows), torsoRows.length - 1, 'shell')!)
+  const lip = hemLip(bodyRows, hem.thick, hem.depth)
+  const lipN = lip.rows.length
+  const torsoMesh = [...lip.rows.reverse(), ...torsoRows]
+  const torsoShade = [...lip.shade.reverse(), ...ringShade, ...yokeRows.map((r) => new Array<number>(r.length).fill(1))]
+  const torsoVote: [number, number] = [lipN, torsoMesh.length]
+  if (bandRows > 0) parts.push(splitRows('hem', torsoMesh, 0, lipN + bandRows, 'trim', true, torsoShade, torsoVote)!)
+  parts.push(splitRows('torso', torsoMesh, bandRows > 0 ? lipN + bandRows : 0, torsoMesh.length - 1, 'shell', true, torsoShade, torsoVote)!)
 
   // T-shirts: a rib neckband laid on the body, about 18 mm wide.
   if (g === 'tshirt') {
     const NB = 64
-    const bandRowsN: Vec3[][] = [0, 0.5, 1].map((w) =>
+    const bandRowsN: Vec3[][] = [0, 0.25, 0.5, 0.75, 1].map((w) =>
       Array.from({ length: NB }, (_, j) => {
         const t = (j / NB) * TAU
         const p = neckPoint(t)
@@ -303,11 +461,16 @@ function topModel(spec: GarmentSpec, b: Body): GarmentModel {
         const s = Math.abs(Math.sin(t))
         const out = 18 * w
         const radial: Vec3 = [Math.cos(t), 0, Math.sin(t) * 0.9]
-        const off = add(mul(radial, out * (c + 0.45 * s) + 2), [0, -out * (0.85 * s + 0.25 * c) + 1.5, 0])
+        // A rib band is folded double, so it sits a little plump on the body.
+        const plump = Math.sin(Math.PI * w) * 1.4
+        const off = add(mul(radial, out * (c + 0.45 * s) + 2 + plump * 0.5 * s), [0, -out * (0.85 * s + 0.25 * c) + 1.5 + plump, 0])
         return add(p, off)
       }),
     )
-    parts.push(grid('neckband', 'trim', bandRowsN, true))
+    const roll = hemLip(bandRowsN, 4, 0, (p, c) => add([0, 1, 0], mul(norm(sub(p, c)), 0.4)))
+    const neckband = grid('neckband', 'trim', [...roll.rows.reverse(), ...bandRowsN], true, false, [...roll.shade.reverse(), ...bandRowsN.map((r) => r.map(() => 1))])
+    neckband.outward = false
+    parts.push(neckband)
   }
 
   // Sleeves: set-in. The root is the armhole itself, a tall oval from the shoulder
@@ -329,7 +492,14 @@ function topModel(spec: GarmentSpec, b: Body): GarmentModel {
   const capLen = short ? 95 : 125
   const bend = short ? 80 : 150
   const thetaAt = (s: number) => lerp(theta0, alpha, smooth(0, bend, s))
+  // Sleeve openings: a turned hem on knits and short shirt sleeves, a folded cuff otherwise.
+  const sHem = cuffH
+    ? { thick: g === 'hoodie' ? 5 : 3, depth: cuffH - 6, lines: g === 'shirt' ? [5, cuffH - 5] : ([] as number[]), dent: 0.45 }
+    : woven
+      ? { thick: 1.8, depth: 9, lines: [6], dent: 0.45 }
+      : { thick: heavy ? 3.6 : 2.4, depth: 18, lines: [12, 18], dent: 0.6 }
   for (const side of [1, -1]) {
+    const sFold = drape(side > 0 ? 11 : 17, [3, 5, 8])
     // Set the root just inside the shoulder point so the sleeve grows out of the body.
     const tip: Vec3 = [side * (sx - 6), yTip - 1, -4]
     const dirAt = (s: number): Vec3 => [side * Math.sin(thetaAt(s)), -Math.cos(thetaAt(s)), 0]
@@ -341,6 +511,7 @@ function topModel(spec: GarmentSpec, b: Body): GarmentModel {
       return p
     }
     const shellEnd = 1 - cuffH / sleeveLen
+    const sleeveShade = new Map<number, number[]>()
     const ringAt = (s: number): Vec3[] => {
       const t = s / sleeveLen
       let r = rEnd + (r0 - rEnd) * Math.pow(1 - Math.min(t, shellEnd) / shellEnd, 1.25)
@@ -357,21 +528,47 @@ function topModel(spec: GarmentSpec, b: Body): GarmentModel {
       const rz = lerp(rz0, r * 0.94, m)
       const up = upAt(s)
       const c = add(sub(topAt(s), mul(up, ru)), [0, 0, 22 * t * t])
-      return Array.from({ length: 48 }, (_, j) => {
+      // Soft folds, none at the armhole seam or on a cuff; long sleeves bunch above the cuff.
+      const inShell = cuffH ? 1 - smooth(shellEnd - 0.015, shellEnd, t) : 1
+      const keep = smooth(capLen * 0.5, capLen * 1.4, s) * inShell
+      const amp = (short ? (1.6 + ease * 0.012) * smooth(0.15, 1, t) : (1.3 + ease * 0.01) * (0.3 + 0.7 * smooth(0.4, shellEnd, t))) * keep
+      const bunch = short ? 0 : (1 + ease * 0.008) * smooth(0.55, shellEnd - 0.03, t) * keep
+      const fromEnd = sleeveLen - s
+      const gr = groove(fromEnd, sHem.lines)
+      const rm = (ru + rz) / 2 || 1
+      const shade: number[] = []
+      const row = Array.from({ length: 48 }, (_, j) => {
         const f = (j / 48) * TAU
-        return add(c, [up[0] * ru * Math.cos(f), up[1] * ru * Math.cos(f), rz * Math.sin(f)])
+        const fv = sFold(f, s / 220)
+        const disp = amp * fv + bunch * Math.sin((TAU * s) / 46 + side) * Math.cos(2 * f + 0.7)
+        const k = 1 + (disp - gr * sHem.dent) / rm
+        shade.push(Math.min(1.05, (1 + 0.07 * Math.max(-1, Math.min(1, disp / 3))) * (1 - 0.28 * Math.min(1, gr))))
+        return add(c, [up[0] * ru * k * Math.cos(f), up[1] * ru * k * Math.cos(f), rz * k * Math.sin(f)])
       })
+      sleeveShade.set(s, shade)
+      return row
     }
     const root = ringAt(0)
     const rc = root.reduce((m, p) => add(m, mul(p, 1 / root.length)), [0, 0, 0] as Vec3)
     // Two rows tucked inside the body, so the seam has no gap.
     const inner = (d: number, k: number) => root.map((p) => add(add(rc, mul(sub(p, rc), k)), [-side * d, 0, 0]))
     const M = 34
-    const ss = [...Array.from({ length: M + 1 }, (_, i) => (i / M) * shellEnd * sleeveLen), ...(cuffH ? [sleeveLen * (shellEnd + (1 - shellEnd) * 0.5), sleeveLen] : [])]
-    const rows: Vec3[][] = [inner(40, 0.78), inner(16, 0.92), ...ss.map(ringAt)]
-    const shellRows = cuffH ? rows.length - 3 : rows.length - 1
-    parts.push(splitRows(side > 0 ? 'sleeve-left' : 'sleeve-right', rows, 0, shellRows, 'shell')!)
-    if (cuffH) parts.push(splitRows(side > 0 ? 'cuff-left' : 'cuff-right', rows, shellRows, rows.length - 1, 'trim')!)
+    const ss = Array.from({ length: M + 1 }, (_, i) => (i / M) * shellEnd * sleeveLen)
+    if (cuffH) ss.push(sleeveLen * shellEnd + 3, sleeveLen * (shellEnd + (1 - shellEnd) * 0.5), sleeveLen)
+    ss.push(sleeveLen - 1.5, sleeveLen - 4, sleeveLen - 8)
+    for (const l of sHem.lines) ss.push(...[-3, -1.6, -0.7, 0, 0.7, 1.6, 3].map((d) => sleeveLen - l + d))
+    ss.sort((p, q) => p - q)
+    const ssU = ss.filter((v, i) => v >= 0 && v <= sleeveLen && (i === 0 || v - ss[i - 1] > 0.5))
+    const rings = ssU.map(ringAt)
+    // Fold the opening back inside, so the edge has thickness and a hem shows inside.
+    const end = hemLip([...rings].reverse(), sHem.thick, sHem.depth)
+    const rows: Vec3[][] = [inner(40, 0.78), inner(16, 0.92), ...rings, ...end.rows]
+    const shade: number[][] = [rings[0].map(() => 0.8), rings[0].map(() => 0.9), ...ssU.map((v) => sleeveShade.get(v)!), ...end.shade]
+    const cuffFrom = cuffH ? 2 + ssU.findIndex((v) => v >= sleeveLen * shellEnd) : -1
+    const shellRows = cuffH ? cuffFrom : rows.length - 1
+    const sVote: [number, number] = [2, 2 + rings.length]
+    parts.push(splitRows(side > 0 ? 'sleeve-left' : 'sleeve-right', rows, 0, shellRows, 'shell', true, shade, sVote)!)
+    if (cuffH) parts.push(splitRows(side > 0 ? 'cuff-left' : 'cuff-right', rows, shellRows, rows.length - 1, 'trim', true, shade, sVote)!)
   }
 
   const torsoTargets = ['torso', 'hem', 'neckband', 'pocket']
@@ -569,6 +766,7 @@ function topModel(spec: GarmentSpec, b: Body): GarmentModel {
     const x = area === 'chest-left' ? 95 : 0
     decals.push({ kind: 'art', side: back ? 'back' : 'front', targets: torsoTargets, x: back ? -x : x, y: topY - h / 2, w, h })
   }
+  decals.push(...graphicDecals(spec, torsoTargets, L))
   return finish(parts, decals)
 }
 
@@ -613,21 +811,33 @@ function trousersModel(spec: GarmentSpec, b: Body): GarmentModel {
 
   const N = 64
   const thetas = Array.from({ length: N }, (_, j) => (j / N) * TAU)
-  const ys: number[] = []
-  for (let i = 0; i <= 44; i++) ys.push(lerp(0, L - wbH, i / 44))
-  ys.push(L - wbH + 6, L - wbH / 2, L)
-  const rows = ys.map((y) => {
+  // Hem: turned up 3 cm and stitched; the waistband is folded at its top edge.
+  const heavy = /denim|corduroy|twill-300|suiting/.test(spec.shellFabricId)
+  const hem = { thick: heavy ? 3.4 : 2.6, depth: 30, lines: [26] }
+  const legFold = drape(spec.fit.length + t.leg.length * 5, [2, 3, 5])
+  const ys: number[] = [0, 1.5, 4, 8, 14]
+  for (const l of hem.lines) ys.push(...[-3, -1.6, -0.7, 0, 0.7, 1.6, 3].map((d) => l + d))
+  for (let i = 1; i <= 44; i++) ys.push(lerp(0, L - wbH, i / 44))
+  ys.push(L - wbH + 6, L - wbH / 2, L - 7, L - 4.5, L - 3, L - 1.5, L)
+  ys.sort((p, q) => p - q)
+  const ysU = ys.filter((y, i) => i === 0 || y - ys[i - 1] > 0.5)
+  const shadeRows: number[][] = []
+  const rows = ysU.map((y) => {
     // Leg ring: round at the hem and knee, filling half the hip at the crotch.
     const r = legC(y) / TAU
     const up = smooth(yKnee - 80, yCrotch, y)
     const rx = lerp(r, half, up)
     const rz = y >= yCrotch ? ellipseRz(thighC, half) : lerp(r * 1.02, ellipseRz(thighC, half), up)
     const cx = lerp(half + 8, half, smooth(0, yCrotch, y))
+    // A soft break where the hem meets the shoe, and a little give behind the knee.
+    const brk = (2.5 + { slim: 0, straight: 1.5, wide: 3 }[t.leg]) * (1 - smooth(0, 160, y)) + 1.6 * Math.exp(-(((y - yKnee) / 90) ** 2))
+    const gr = groove(y, hem.lines) + groove(L - y, [4])
+    const shade: number[] = []
     // Half the hip, as a D: the outer arc of the hip box, closed by the centre seam.
     const w = smooth(yCrotch - 15, yCrotch + 110, y)
     const a = bodyC(y) / per
     const out = y > L - wbH ? 1.012 : 1
-    return thetas.map((th0) => {
+    const row = thetas.map((th0) => {
       const th = th0 > Math.PI ? th0 - TAU : th0
       const D = (aa: number): [number, number] => {
         if (Math.abs(th) <= (3 * Math.PI) / 4) return sePoint((th * 2) / 3, aa, aa * kf, aa * kb)
@@ -639,16 +849,29 @@ function trousersModel(spec: GarmentSpec, b: Body): GarmentModel {
       // shapes blend straight across instead of sliding round.
       const dc = D(aC)
       const psi = Math.atan2(dc[1], dc[0] - half)
-      const leg: [number, number] = [cx + rx * Math.cos(psi), rz * Math.sin(psi)]
-      return [lerp(leg[0], d[0], w) * out, y, lerp(leg[1], d[1], w) * out] as Vec3
+      const fv = legFold(psi, y / 250)
+      const k = 1 + (brk * fv * (1 - w) - gr * 0.5) / (rx || 1)
+      shade.push(Math.min(1.05, (1 + 0.07 * fv * Math.min(1, brk / 3) * (1 - w)) * (1 - 0.28 * Math.min(1, gr))))
+      const leg: [number, number] = [cx + rx * k * Math.cos(psi), rz * k * Math.sin(psi)]
+      const kk = 1 - (gr * 0.5 * w) / (a || 1)
+      return [lerp(leg[0], d[0] * kk, w) * out, y, lerp(leg[1], d[1] * kk, w) * out] as Vec3
     })
+    shadeRows.push(shade)
+    return row
   })
-  const wbFrom = ys.length - 3
+  // Turn the hem up inside and fold the waistband over at the top.
+  const hemIn = hemLip(rows, hem.thick, hem.depth)
+  const topIn = hemLip([...rows].reverse(), heavy ? 4 : 3.2, wbH - 8)
+  const nIn = hemIn.rows.length
+  const allRows = [...hemIn.rows.reverse(), ...rows, ...topIn.rows]
+  const allShade = [...hemIn.shade.reverse(), ...shadeRows, ...topIn.shade]
+  const wbFrom = nIn + ysU.findIndex((y) => y >= L - wbH + 5.9)
   for (const s of [1, -1]) {
-    const mirrored = rows.map((row) => row.map((p) => [p[0] * s, p[1], p[2]] as Vec3))
+    const mirrored = allRows.map((row) => row.map((p) => [p[0] * s, p[1], p[2]] as Vec3))
     const name = s > 0 ? 'leg-left' : 'leg-right'
-    parts.push(splitRows(name, mirrored, 0, wbFrom, 'shell')!)
-    parts.push(splitRows(`waistband-${name}`, mirrored, wbFrom, rows.length - 1, 'trim')!)
+    const lVote: [number, number] = [nIn, nIn + ysU.length]
+    parts.push(splitRows(name, mirrored, 0, wbFrom, 'shell', true, allShade, lVote)!)
+    parts.push(splitRows(`waistband-${name}`, mirrored, wbFrom, mirrored.length - 1, 'trim', true, allShade, lVote)!)
   }
   const aW = waistC / per
   if (t.beltLoops) {
@@ -703,6 +926,7 @@ function trousersModel(spec: GarmentSpec, b: Body): GarmentModel {
     const w = Math.min(spec.artwork.placement.widthMm, 120)
     decals.push({ kind: 'art', side: spec.artwork.placement.area === 'back-center' ? 'back' : 'front', targets, x: aS * 0.45, y: yKnee + 120, w, h: w })
   }
+  decals.push(...graphicDecals(spec, targets, L))
   return finish(parts, decals)
 }
 

@@ -18,22 +18,24 @@ With no `ANTHROPIC_API_KEY`, step 1 uses a simple keyword parser so the whole th
 Light only. Four regions, each split from the next by a single line: a top bar, settings on the left, the canvas in the middle and the assistant on the right. The look is neutral greys, black primary buttons and one blue accent, set in Geist. 3D work takes cues from [rauchg/vercel-nedo](https://github.com/rauchg/vercel-nedo).
 
 - **Home.** Start a hoodie, T-shirt, shirt or trousers, or open one of your saved designs. Designs save as you work, in the browser.
-- **Top bar.** Design name on the left, a switch for 3D, Pattern and Measurements in the middle, and undo, redo, the assistant toggle and Export on the right.
-- **Left panel, Design tab.** The settings as sections: Garment, Shape, Fabric and colour, Print, Fit, Sizes. One is open at a time and each closed one shows its current value.
+- **Top bar.** Design name on the left, a switch for 3D, Design, Pattern and Measurements in the middle, and undo, redo, the assistant toggle and Export on the right. The garment is chosen on Home, so the studio doesn't ask again.
+- **Left panel, Garment tab.** Only what changes the real garment: Style (fit, length, sleeves and the garment's details), Fabric, Colour and Order quantities. Labels sit above their controls, so nothing is cut off. Drag the panel's right edge to resize it (double-click resets), or hide it with the button in its tabs or Ctrl or Cmd+\.
+- **Fabric.** 9 or 10 real mill fabrics per garment, each with a plain name, weight in gsm and composition: jersey, slub, pique, fleece, French terry, poplin, oxford, linen, flannel, twill, denim, corduroy and more.
 - **Left panel, Pieces tab.** Every pattern piece of the current size with how many to cut, the material and an eye to hide it. Click a piece to select it on the pattern.
-- **3D canvas.** The garment built from the size chart, fit and details. Drag to turn it, scroll to zoom. The tool dock at the bottom has Front, Side, Back, Rotate and zoom.
+- **3D canvas.** The garment built from the size chart, fit and details, with folded hems, stitch lines, soft drape and the fabric's own knit or weave. Drag to turn it, scroll to zoom. The tool dock at the bottom has Front, Side, Back, Rotate and zoom.
+- **Design canvas.** Front and back laid flat side by side. Add text (T) or images, or drop or paste them straight on. Drag to move (it snaps to the centre line; Alt turns that off), pull a corner to resize (Shift frees the proportions), pull the top handle to turn (Shift snaps to 15 degrees). Drag across the gap to move a print to the other side. Ctrl or Cmd+C, X, V and D copy, cut, paste and duplicate; arrows nudge 1 mm (Shift for 10 mm); Delete removes. A small bar above the selection edits text, font and colour. All-over prints open from the dock.
 - **Pattern canvas.** Pieces for one size, all sizes stacked, or the print layout. Ctrl or Cmd and scroll zooms around the pointer, scroll or drag pans, click selects a piece.
-- **Measurements.** Finished measurements for every size.
-- **Assistant** on the right takes changes in plain words ("make it oversized with a leaf print"). Enter sends, Shift+Enter adds a line, and every change can be undone.
-- **Export** in the top bar has the downloads (tech pack, 1:1 PDF, DXF, SVG, print file, spec) and any pattern checks that need attention.
+- **Measurements.** Finished measurements for every size, the body size chart you can edit, and notes for the factory.
+- **Assistant** on the right takes changes in plain words ("make it oversized in heavyweight fleece", "add \"SOLID\" on the back"). Enter sends, Shift+Enter adds a line, and every change can be undone.
+- **Export** in the top bar has the downloads (tech pack, 1:1 PDF, DXF, SVG, print file, spec) and any pattern checks that need attention. Prints placed on the design canvas go into the print file, laid on the pieces they land on, and into the tech pack.
 
-Shortcuts: 1 to 6 open the setting sections, Ctrl or Cmd+Z undoes (Shift to redo), + and - zoom, Shift+1 fits the view, / jumps to the assistant, Esc clears a selection.
+Shortcuts: Ctrl or Cmd+Z undoes (Shift to redo), Ctrl or Cmd+\ hides the side panel, + and - zoom, Shift+1 fits the view, / jumps to the assistant, Esc clears a selection.
 
 The studio shows no prices. Costing code stays in `lib/costing.ts` for later factory quotes, and the tech pack uses it only to work out fabric consumption.
 
 ### How the 3D view works
 
-`lib/three/model.ts` builds each garment as a few surfaces (body, sleeves, hood, collar, legs, ribbing) from the same body measurements and choices that drive the pattern. `app/studio/Viewer3D.tsx` draws them with [three.js](https://threejs.org) (MIT) over WebGL, so it runs in any current browser. It is a preview of shape and print, not a cloth simulation.
+`lib/three/model.ts` builds each garment as a few surfaces (body, sleeves, hood, collar, legs, ribbing) from the same body measurements and choices that drive the pattern. `app/studio/Viewer3D.tsx` draws them with [three.js](https://threejs.org) (MIT) over WebGL, so it runs in any current browser. Every opening is folded back on itself with real thickness (2 to 5 mm by fabric) and a stitch groove, the body and sleeves carry soft drape folds that grow toward the hem, and each fabric gets a bump map of its knit or weave at true scale (jersey loops, rib, twill, denim, cord, poplin, oxford, linen). The inside of the garment is drawn darker, as it sits in shadow. It is still a preview of shape and print, not a cloth simulation.
 
 vercel-nedo itself uses a neural cloth solver whose trained weights are licensed for non-commercial research only, so none of its weights or simulation code are used here. A licensed or in-house cloth simulator can replace the static shapes later without changing the rest of the studio.
 
@@ -94,7 +96,7 @@ See [docs/deploy-vercel.md](docs/deploy-vercel.md). The build passes; deploying 
 - Size charts are FreeSewing's men's and women's measurement sets, not an Indian chart. You can edit every value in the Sizes panel.
 - Fabric, print and CMT prices in `data/fabrics.json` are placeholders and are not shown anywhere yet.
 - DXF not yet tested in a factory CAD system.
-- The 3D view is a fixed shape, not a cloth simulation: it doesn't sag, fold or react to fabric weight. What a real drape would take: [docs/architecture.md](docs/architecture.md).
+- The 3D view is a shaped surface with modelled hems, stitch lines and folds, not a cloth simulation: the folds don't respond to gravity or movement. Photoreal drape needs a cloth solver or garments made in CLO3D or Marvelous Designer. What that would take: [docs/architecture.md](docs/architecture.md).
 - No accounts, server storage or payments. Saved designs live in the browser.
 - Built and tested without a real browser. Check the 3D view and layout on a desktop and a phone before showing it to brands.
 

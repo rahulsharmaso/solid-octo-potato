@@ -97,6 +97,12 @@ export async function renderTechPack(set: PatternSet, now = new Date()): Promise
   w.p(`Style: ${describeStyle(spec)}.`)
   w.p(`Garment: ${GARMENT_LABELS[spec.garment]}. Fit: ${spec.fit}. Length: ${spec.length}. Sleeve: ${spec.sleeve}. Size chart: ${spec.sizeProfile}.`)
   w.p(`Print: ${spec.print.method}${spec.print.description ? ` - ${spec.print.description}` : ''}. Colours: ${spec.colors.join(', ') || 'n/a'}.`)
+  if (spec.graphics.length)
+    w.p(
+      `Placed prints: ${spec.graphics
+        .map((g) => `${g.side} ${g.kind === 'text' ? `text "${g.text}"` : 'image'} ${Math.round(g.w)} x ${Math.round(g.h)} mm, top ${Math.round(g.y)} mm below the ${spec.garment === 'trousers' ? 'waistband top' : 'shoulder at the neck'}`)
+        .join('; ')}. Positions on the print file.`,
+    )
   w.p(`Size run: ${spec.sizes.join(', ')}. Order: ${spec.sizes.map((s) => `${s} ${spec.quantityPerSize[s]}`).join(', ')} (total ${totalQuantity(spec)} units).`)
   w.p(`Pattern engine: ${set.engine} (FreeSewing, MIT). Seam allowance ${spec.seamAllowanceMm} mm, included in cut lines. Fold pieces are unfolded for single-ply cutting.`)
   if (spec.notes) w.p(`Customer notes: ${spec.notes}`)

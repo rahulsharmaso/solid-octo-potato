@@ -1,3 +1,4 @@
+import { graphicSvg } from './graphics'
 import { placementArt, printDefs } from './print/motifs'
 import type { GarmentSpec } from './spec/schema'
 
@@ -40,6 +41,14 @@ export interface MockupOptions {
   side: 'front' | 'back'
   /** Unique prefix for ids when several mockups share a page */
   idPrefix?: string
+  /** Leave out the placed graphics (the design canvas draws its own). */
+  noGraphics?: boolean
+}
+
+/** Where graphic coordinates start on the flat: the centre line at the neck point, or the top of the waistband. */
+export function mockupOrigin(spec: GarmentSpec): { x: number; y: number } {
+  if (spec.garment === 'trousers') return { x: 500, y: 60 }
+  return { x: 500, y: (spec.garment === 'hoodie' ? 340 : 140) - 18 }
 }
 
 export function renderMockup(spec: GarmentSpec, opts: MockupOptions): string {
@@ -252,12 +261,16 @@ export function renderMockup(spec: GarmentSpec, opts: MockupOptions): string {
     place = placementArt(spec.artwork, `${id}-print`, x, y, w, w)
   }
 
+  const origin = mockupOrigin(spec)
+  const graphics = opts.noGraphics ? '' : spec.graphics.filter((g) => g.side === opts.side).map((g) => graphicSvg(g, origin.x, origin.y)).join('')
+
   const defs = spec.artwork.source !== 'none' || allOver ? printDefs(spec.artwork, `${id}-print`) : ''
   out.push(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${n(cx - reach)} -20 ${n(reach * 2)} ${H}" role="img" aria-label="${front ? 'Front' : 'Back'} view of the ${spec.garment}">`,
     `<defs>${defs}<linearGradient id="${id}-shade" x1="0" x2="1"><stop offset="0" stop-color="#000" stop-opacity="0.16"/><stop offset="0.35" stop-color="#000" stop-opacity="0"/><stop offset="0.7" stop-color="#fff" stop-opacity="0.06"/><stop offset="1" stop-color="#000" stop-opacity="0.18"/></linearGradient></defs>`,
     `<g>${body.join('')}</g>`,
     place,
+    graphics,
     `<rect x="${n(cx - reach)}" y="-20" width="${n(reach * 2)}" height="${H}" fill="url(#${id}-shade)" style="mix-blend-mode:multiply" pointer-events="none" opacity="0.9" mask="url(#${id}-m)"/>`,
     '</svg>',
   )

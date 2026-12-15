@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { DecalGeometry } from 'three/examples/jsm/geometries/DecalGeometry.js'
+import { drawGraphic } from '@/lib/graphics'
 import { colourHex, renderMockup, shade } from '@/lib/mockup'
 import { printTile } from '@/lib/print/motifs'
 import type { GarmentSpec } from '@/lib/spec/schema'
@@ -93,6 +94,12 @@ async function decalCanvas(d: Decal, spec: GarmentSpec, stitch: string): Promise
     }
     return c
   }
+  if (d.kind === 'graphic') {
+    if (!d.graphic) return null
+    await document.fonts?.ready
+    await drawGraphic(ctx, d.graphic, d.w, d.h)
+    return c
+  }
   const art = spec.artwork
   if (art.source === 'upload' && art.imageDataUrl) {
     const img = await loadImage(art.imageDataUrl)
@@ -123,6 +130,101 @@ async function decalCanvas(d: Decal, spec: GarmentSpec, stitch: string): Promise
 function isDark(hex: string): boolean {
   const v = Number.parseInt(hex.slice(1), 16)
   return 0.2126 * ((v >> 16) & 255) + 0.7152 * ((v >> 8) & 255) + 0.0722 * (v & 255) < 110
+}
+
+/** The surface of a cloth, drawn as a bump pattern: knit loops, rib, or a weave. */
+type Weave = 'jersey' | 'heavy' | 'rib' | 'plain' | 'oxford' | 'linen' | 'twill' | 'denim' | 'cord'
+
+function weaveFor(fabricId: string, garment: GarmentSpec['garment'], trim: boolean): Weave {
+  const knit = garment === 'tshirt' || garment === 'hoodie'
+  if (trim && knit) return 'rib'
+  if (/cord/.test(fabricId)) return 'cord'
+  if (/denim/.test(fabricId)) return 'denim'
+  if (/twill|suiting|ripstop/.test(fabricId)) return 'twill'
+  if (/linen|chambray|slub/.test(fabricId)) return 'linen'
+  if (/oxford|flannel|seersucker/.test(fabricId)) return 'oxford'
+  if (/fleece|terry|scuba|loopknit|waffle|-240|pique/.test(fabricId)) return 'heavy'
+  if (knit) return 'jersey'
+  return 'plain'
+}
+
+/** Size of one repeat in millimetres, and how strongly it catches the light. */
+const WEAVE: Record<Weave, { w: number; h: number; k: number }> = {
+  jersey: { w: 2, h: 1.7, k: 0.35 },
+  heavy: { w: 2.6, h: 2.1, k: 0.45 },
+  rib: { w: 3.2, h: 2, k: 0.7 },
+  plain: { w: 0.9, h: 0.9, k: 0.18 },
+  oxford: { w: 1.6, h: 1.6, k: 0.3 },
+  linen: { w: 1.4, h: 1.4, k: 0.35 },
+  twill: { w: 2, h: 2, k: 0.4 },
+  denim: { w: 2.4, h: 2.4, k: 0.6 },
+  cord: { w: 3.2, h: 3.2, k: 0.9 },
+}
+
+function weaveNormal(kind: Weave): THREE.Texture {
+  const N = 128
+  const hash = (x: number, y: number) => {
+    const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453
+    return v - Math.floor(v)
+  }
+  const seg = (x: number, y: number, ax: number, ay: number, bx: number, by: number) => {
+    const dx = bx - ax
+    const dy = by - ay
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)))
+    return Math.hypot(x - ax - t * dx, y - ay - t * dy)
+  }
+  const height = (x: number, y: number): number => {
+    const TAU = Math.PI * 2
+    switch (kind) {
+      case 'jersey':
+      case 'heavy': {
+        // One loop: two legs of a V meeting at the bottom of the course.
+        const d = Math.min(seg(x, y, 0.06, 0, 0.46, 1), seg(x, y, 0.94, 0, 0.54, 1), seg(x, y, 0.06, 1, 0.46, 2), seg(x, y, 0.94, 1, 0.54, 2), seg(x, y + 1, 0.06, 0, 0.46, 1), seg(x, y + 1, 0.94, 0, 0.54, 1))
+        return Math.exp(-((d / 0.17) ** 2)) + (kind === 'heavy' ? 0.15 * hash(Math.floor(x * 16), Math.floor(y * 16)) : 0)
+      }
+      case 'rib':
+        return (0.5 + 0.5 * Math.cos(TAU * x)) ** 0.7 * (0.92 + 0.08 * Math.cos(TAU * y))
+      case 'plain':
+      case 'oxford':
+      case 'linen': {
+        const warp = 0.5 + 0.5 * Math.cos(TAU * x)
+        const weft = 0.5 + 0.5 * Math.cos(TAU * y)
+        const over = Math.sin(TAU * x) * Math.sin(TAU * y) > 0 ? warp : weft
+        const slub = kind === 'linen' ? 0.25 * hash(Math.floor(x * 2), 0) : 0
+        return over * (1 + slub)
+      }
+      case 'twill':
+      case 'denim':
+        return (0.5 + 0.5 * Math.cos(TAU * (x * 2 - y))) ** (kind === 'denim' ? 0.6 : 1)
+      case 'cord':
+        return Math.abs(Math.sin(Math.PI * x)) ** 0.6
+    }
+  }
+  const hs = new Float32Array(N * N)
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) hs[j * N + i] = height(i / N, j / N)
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = N
+  const ctx = canvas.getContext('2d')!
+  const img = ctx.createImageData(N, N)
+  const at = (i: number, j: number) => hs[((j + N) % N) * N + ((i + N) % N)]
+  for (let j = 0; j < N; j++)
+    for (let i = 0; i < N; i++) {
+      const dx = (at(i + 1, j) - at(i - 1, j)) * 6
+      const dy = (at(i, j + 1) - at(i, j - 1)) * 6
+      const l = Math.hypot(dx, dy, 1)
+      const o = (j * N + i) * 4
+      img.data[o] = ((-dx / l) * 0.5 + 0.5) * 255
+      img.data[o + 1] = ((dy / l) * 0.5 + 0.5) * 255
+      img.data[o + 2] = ((1 / l) * 0.5 + 0.5) * 255
+      img.data[o + 3] = 255
+    }
+  ctx.putImageData(img, 0, 0)
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.NoColorSpace
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+  const { w, h } = WEAVE[kind]
+  tex.repeat.set(1 / w, 1 / h)
+  return tex
 }
 
 function disposeGroup(g: THREE.Object3D) {
@@ -285,7 +387,7 @@ export default function Viewer3D(props: Props) {
   // Only rebuild for changes that show on the garment, not for the name, quantities or notes.
   const sp = props.spec
   const img = sp.artwork.imageDataUrl
-  const looks = JSON.stringify([sp.garment, sp.sizeProfile, sp.fit, sp.length, sp.sleeve, sp.details, sp.shellFabricId, sp.print.method, { ...sp.artwork, imageDataUrl: img ? `${img.length}:${img.slice(-48)}` : '' }, sp.colors[0], sp.adjust, sp.sizeChartOverrides])
+  const looks = JSON.stringify([sp.garment, sp.sizeProfile, sp.fit, sp.length, sp.sleeve, sp.details, sp.shellFabricId, sp.print.method, { ...sp.artwork, imageDataUrl: img ? `${img.length}:${img.slice(-48)}` : '' }, sp.colors[0], sp.adjust, sp.sizeChartOverrides, sp.graphics.map((g) => ({ ...g, imageDataUrl: g.imageDataUrl ? `${g.imageDataUrl.length}:${g.imageDataUrl.slice(-32)}` : '' }))])
   const specRef = useRef(sp)
   specRef.current = sp
   // `looks` stands in for the spec here, on purpose.
@@ -312,17 +414,35 @@ export default function Viewer3D(props: Props) {
     const fleece = /fleece|terry/.test(spec.shellFabricId)
     const twill = /twill|denim/.test(spec.shellFabricId)
 
-    const cloth = (hex: string) =>
-      new THREE.MeshPhysicalMaterial({
+    const aniso = s.renderer.capabilities.getMaxAnisotropy()
+    const cloth = (hex: string, trimPart: boolean, outward: boolean) => {
+      const kind = weaveFor(spec.shellFabricId, spec.garment, trimPart)
+      const normalMap = weaveNormal(kind)
+      normalMap.anisotropy = aniso
+      const k = WEAVE[kind].k
+      const mat = new THREE.MeshPhysicalMaterial({
         color: new THREE.Color(hex),
-        roughness: twill ? 0.78 : 0.9,
-        sheen: fleece ? 0.9 : 0.5,
-        sheenRoughness: fleece ? 0.85 : 0.6,
-        sheenColor: new THREE.Color(0xffffff).multiplyScalar(fleece ? 0.35 : 0.2),
+        roughness: twill ? 0.8 : 0.92,
+        sheen: fleece ? 0.9 : 0.6,
+        sheenRoughness: fleece ? 0.85 : 0.55,
+        sheenColor: new THREE.Color(0xffffff).multiplyScalar(fleece ? 0.35 : 0.22),
+        normalMap,
+        normalScale: new THREE.Vector2(k, k),
+        vertexColors: true,
         side: THREE.DoubleSide,
       })
-    const shell = cloth(allOver ? colourHex(spec.artwork.palette[0], base) : base)
-    const trim = cloth(trimHex)
+      // The inside of a garment sits in its own shadow.
+      if (outward) {
+        mat.onBeforeCompile = (sh) => {
+          sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n\tif (!gl_FrontFacing) diffuseColor.rgb *= 0.58;')
+        }
+        mat.customProgramCacheKey = () => 'garment-inside'
+      }
+      return mat
+    }
+    const shellHex = allOver ? colourHex(spec.artwork.palette[0], base) : base
+    const shells = [cloth(shellHex, false, true), cloth(shellHex, false, false)]
+    const trims = [cloth(trimHex, true, true), cloth(trimHex, true, false)]
     const hardware = new THREE.MeshStandardMaterial({ color: 0xd9d9d9, metalness: 0.6, roughness: 0.35 })
 
     const next = new THREE.Group()
@@ -332,8 +452,10 @@ export default function Viewer3D(props: Props) {
       g.setAttribute('position', new THREE.Float32BufferAttribute(p.positions, 3))
       g.setAttribute('uv', new THREE.Float32BufferAttribute(p.uvs, 2))
       g.setIndex(p.indices)
+      g.setAttribute('color', new THREE.Float32BufferAttribute(p.shade.flatMap((v) => [v, v, v]), 3))
       g.computeVertexNormals()
-      const mesh = new THREE.Mesh(g, p.material === 'hardware' ? hardware : p.material === 'trim' ? trim : shell)
+      const pick = p.outward ? 0 : 1
+      const mesh = new THREE.Mesh(g, p.material === 'hardware' ? hardware : p.material === 'trim' ? trims[pick] : shells[pick])
       mesh.name = p.name
       mesh.castShadow = true
       mesh.receiveShadow = true
@@ -341,6 +463,17 @@ export default function Viewer3D(props: Props) {
       byName.set(p.name, mesh)
     }
     next.updateMatrixWorld(true)
+    // Drop the materials no part uses, so a rebuild leaks nothing.
+    const used = new Set<THREE.Material>()
+    next.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (m.isMesh) used.add(m.material as THREE.Material)
+    })
+    for (const m of [...shells, ...trims])
+      if (!used.has(m)) {
+        m.normalMap?.dispose()
+        m.dispose()
+      }
 
     const old = s.garment
     s.scene.remove(old)
@@ -388,9 +521,11 @@ export default function Viewer3D(props: Props) {
           tex.repeat.set(1 / w, 1 / h)
           tex.rotation = THREE.MathUtils.degToRad(-spec.artwork.angleDeg)
           tex.anisotropy = s.renderer.capabilities.getMaxAnisotropy()
-          shell.map = tex
-          shell.color.set(0xffffff)
-          shell.needsUpdate = true
+          for (const shell of shells) {
+            shell.map = tex
+            shell.color.set(0xffffff)
+            shell.needsUpdate = true
+          }
         })
         .catch(() => {})
     }
@@ -420,7 +555,7 @@ export default function Viewer3D(props: Props) {
             side: THREE.FrontSide,
           })
           const pos = hit.point.clone()
-          const rot = new THREE.Euler(0, front ? 0 : Math.PI, 0)
+          const rot = new THREE.Euler(0, front ? 0 : Math.PI, THREE.MathUtils.degToRad(-(d.rotation ?? 0)))
           const size = new THREE.Vector3(d.w, d.h, 150)
           for (const m of targets) {
             const g = new DecalGeometry(m, pos, rot, size)

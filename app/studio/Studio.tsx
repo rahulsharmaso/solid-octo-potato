@@ -2,21 +2,21 @@
 
 import dynamic from 'next/dynamic'
 import { type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import fabrics from '@/data/fabrics.json'
-import { COLOR_HEX, colourHex, renderMockup } from '@/lib/mockup'
+import { renderMockup } from '@/lib/mockup'
 import type { PatternPreview, PieceInfo } from '@/lib/service'
-import { DEFAULT_SPEC, GARMENT_LABELS, GARMENTS, type Garment, type GarmentSpec, type Size, switchGarment, totalQuantity } from '@/lib/spec/schema'
+import { DEFAULT_SPEC, GARMENT_LABELS, GARMENTS, type Garment, type GarmentSpec, type Size, switchGarment } from '@/lib/spec/schema'
 import { ExportMenu, Measurements } from './files'
 import { loadCurrent, loadDesigns, newId, type SavedDesign, saveDesigns } from './library'
-import { FitPanel, GarmentPanel, MaterialPanel, PrintPanel, ShapePanel, SizesPanel, shortName } from './panels'
+import type { DesignCommand } from './DesignCanvas'
+import { ColourFields, FabricFields, FillFields, OrderFields, SpecSheet, StyleFields } from './panels'
 import PatternCanvas, { type CanvasCommand } from './PatternCanvas'
 import { Svg } from './ui'
 import type { ViewCommand } from './Viewer3D'
 
 const Viewer3D = dynamic(() => import('./Viewer3D'), { ssr: false, loading: () => <div className="viewer" /> })
+const DesignCanvas = dynamic(() => import('./DesignCanvas'), { ssr: false, loading: () => <div className="dc" /> })
 
-type Section = 'garment' | 'shape' | 'material' | 'print' | 'fit' | 'sizes'
-type Tab = '3d' | 'pattern' | 'measurements'
+type Tab = '3d' | 'design' | 'pattern' | 'measurements'
 type Sheet = Size | 'nest' | 'print'
 interface ChatMsg {
   role: 'user' | 'assistant'
@@ -44,17 +44,12 @@ const ICONS = {
   minus: I('M5 10h10'),
   plus: I('M10 5v10M5 10h10'),
   eye: I('M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10zM10 12.3a2.3 2.3 0 100-4.6 2.3 2.3 0 000 4.6z'),
+  text: I('M4 5V3.5h12V5M10 3.5v13M7.5 16.5h5'),
+  image: I('M3 4.5h14v11H3zM3 13l4-4 3 3 2.5-2.5L17 14M12.5 7.8a.3.3 0 100 .1'),
+  fill: I('M3 3.5h14v13H3zM3 8.5l5-5M3 13.5l10-10M6 16.5l11-11M11 16.5l6-6'),
+  sidebar: I('M3 4h14v12H3zM8 4v12'),
   eyeOff: I('M3 3l14 14M8.2 5a8 8 0 011.8-.5c5 0 8 5.5 8 5.5a14 14 0 01-2.3 3M12.4 15.1A7.6 7.6 0 0110 15.5C5 15.5 2 10 2 10a14 14 0 013.1-3.6'),
 }
-
-const SECTIONS: { id: Section; label: string; key: string }[] = [
-  { id: 'garment', label: 'Garment', key: '1' },
-  { id: 'shape', label: 'Shape', key: '2' },
-  { id: 'material', label: 'Fabric and colour', key: '3' },
-  { id: 'print', label: 'Print', key: '4' },
-  { id: 'fit', label: 'Fit', key: '5' },
-  { id: 'sizes', label: 'Sizes', key: '6' },
-]
 
 const MATERIAL: Record<string, string> = { shell: 'Main', lining: 'Lining', rib: 'Rib', pocketing: 'Pocketing', interfacing: 'Interfacing' }
 
@@ -63,34 +58,6 @@ const PROMPTS: Record<Garment, string[]> = {
   hoodie: ['Make it cropped with wide ribbing', 'Remove the kangaroo pocket', 'Oversized fit in grey marl'],
   shirt: ['Short sleeves with a curved hem', 'Wide collar and french cuffs', 'Use a light linen in white'],
   trousers: ['Wide leg with a relaxed fit', 'Remove the belt loops', 'Crop the length'],
-}
-
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
-
-function summary(id: Section, spec: GarmentSpec): ReactNode {
-  switch (id) {
-    case 'garment':
-      return GARMENT_LABELS[spec.garment]
-    case 'shape':
-      return `${cap(spec.fit)}, ${spec.length}`
-    case 'material': {
-      const f = fabrics.fabrics.find((x) => x.id === spec.shellFabricId)
-      return (
-        <>
-          <span className="dot-swatch" style={{ background: COLOR_HEX[spec.colors[0]] ?? colourHex(spec.colors[0]) }} aria-hidden="true" />
-          {f ? shortName(f.name) : 'Fabric'}
-        </>
-      )
-    }
-    case 'print':
-      return { none: 'None', 'sublimation-all-over': 'All-over', 'screen-print-placement': 'Placement' }[spec.print.method]
-    case 'fit': {
-      const n = Object.keys(spec.adjust).length
-      return n ? `${n} changed` : 'Standard'
-    }
-    case 'sizes':
-      return `${spec.sizes[0]}${spec.sizes.length > 1 ? `–${spec.sizes[spec.sizes.length - 1]}` : ''}, ${totalQuantity(spec)} pcs`
-  }
 }
 
 /** Older versions kept one working design; bring it into the library once. */
@@ -237,7 +204,11 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
   const [future, setFuture] = useState<GarmentSpec[]>([])
   const [tab, setTab] = useState<Tab>('3d')
   const [leftTab, setLeftTab] = useState<'design' | 'pieces'>('design')
-  const [section, setSection] = useState<Section | null>('garment')
+  const [leftOpen, setLeftOpen] = useState(true)
+  const [leftW, setLeftW] = useState(300)
+  const [designCmd, setDesignCmd] = useState<DesignCommand>({ kind: 'fit', n: 0 })
+  const [zoomDesign, setZoomDesign] = useState(100)
+  const [fillOpen, setFillOpen] = useState(false)
   const [sheet, setSheet] = useState<Sheet>('M')
   const [preview, setPreview] = useState<PatternPreview | null>(null)
   const [drafting, setDrafting] = useState(false)
@@ -251,6 +222,26 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
   const [chatOpen, setChatOpen] = useState(true)
   const [chat, setChat] = useState<ChatMsg[]>([])
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    const w = Number(localStorage.getItem('ctp.leftW'))
+    if (w >= 240 && w <= 520) setLeftW(w)
+  }, [])
+  const resizing = useRef<{ x: number; w: number } | null>(null)
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    resizing.current = { x: e.clientX, w: leftW }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  const onResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = resizing.current
+    if (!r) return
+    setLeftW(Math.round(Math.min(520, Math.max(240, r.w + e.clientX - r.x))))
+  }
+  const endResize = () => {
+    if (!resizing.current) return
+    resizing.current = null
+    localStorage.setItem('ctp.leftW', String(leftW))
+  }
 
   const specRef = useRef(spec)
   const lastEdit = useRef(0)
@@ -335,6 +326,7 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
   const zoom = useCallback(
     (kind: 'zoomIn' | 'zoomOut' | 'fit') => {
       if (tab === '3d') setCommand((c) => ({ kind, n: c.n + 1 }))
+      else if (tab === 'design') setDesignCmd((c) => ({ kind, n: c.n + 1 }))
       else if (tab === 'pattern') setCanvasCmd((c) => ({ kind, n: c.n + 1 }))
     },
     [tab],
@@ -357,6 +349,11 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
         else undo()
         return
       }
+      if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
+        e.preventDefault()
+        setLeftOpen((o) => !o)
+        return
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return
       if (e.shiftKey && e.code === 'Digit1') {
         e.preventDefault()
@@ -369,11 +366,9 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
         e.preventDefault()
         return focusChat()
       }
-      if (e.key === 'Escape') return setSelected(null)
-      const t = SECTIONS.find((x) => x.key === e.key)
-      if (t) {
-        setLeftTab('design')
-        setSection((cur) => (cur === t.id ? null : t.id))
+      if (e.key === 'Escape') {
+        setFillOpen(false)
+        return setSelected(null)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -414,6 +409,7 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
 
   const VIEWS: { id: Tab; label: string; icon: ReactNode }[] = [
     { id: '3d', label: '3D', icon: ICONS.cube },
+    { id: 'design', label: 'Design', icon: ICONS.fill },
     { id: 'pattern', label: 'Pattern', icon: ICONS.pattern },
     { id: 'measurements', label: 'Measurements', icon: ICONS.ruler },
   ]
@@ -437,6 +433,9 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
       <header className="topbar">
         <div className="topbar-start">
           <Brand onClick={props.onHome} />
+          <button type="button" className={`btn-icon${leftOpen ? ' on' : ''}`} aria-pressed={leftOpen} onClick={() => setLeftOpen((o) => !o)} aria-label="Side panel" title="Side panel (Ctrl+\\)">
+            {ICONS.sidebar}
+          </button>
           <span className="slash" aria-hidden="true">
             /
           </span>
@@ -484,47 +483,35 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
         </div>
       </header>
 
-      <div className={`workspace${chatOpen ? ' with-chat' : ''}`}>
-        <aside className="panel panel-left" aria-label="Design settings">
-          <div className="panel-tabs" role="tablist" aria-label="Panel">
-            <button type="button" role="tab" aria-selected={leftTab === 'design'} className="panel-tab" onClick={() => setLeftTab('design')}>
-              Design
-            </button>
-            <button type="button" role="tab" aria-selected={leftTab === 'pieces'} className="panel-tab" onClick={() => setLeftTab('pieces')}>
-              Pieces {pieces.length ? <span className="count">{pieces.length}</span> : null}
-            </button>
-          </div>
-          <div className="panel-scroll">
-            {leftTab === 'design' ? (
-              SECTIONS.map((s) => {
-                const open = section === s.id
-                return (
-                  <section key={s.id} className={`side-section${open ? ' open' : ''}`}>
-                    <h2>
-                      <button type="button" className="side-head" aria-expanded={open} aria-controls={`panel-${s.id}`} onClick={() => setSection(open ? null : s.id)}>
-                        <span className="side-chevron">{ICONS.chevron}</span>
-                        <span className="side-title">{s.label}</span>
-                        <span className="side-value">{summary(s.id, spec)}</span>
-                      </button>
-                    </h2>
-                    {open ? (
-                      <div className="side-body" id={`panel-${s.id}`}>
-                        {s.id === 'garment' ? <GarmentPanel spec={spec} update={update} /> : null}
-                        {s.id === 'shape' ? <ShapePanel spec={spec} update={update} /> : null}
-                        {s.id === 'material' ? <MaterialPanel spec={spec} update={update} /> : null}
-                        {s.id === 'print' ? <PrintPanel spec={spec} update={update} /> : null}
-                        {s.id === 'fit' ? <FitPanel spec={spec} update={update} /> : null}
-                        {s.id === 'sizes' ? <SizesPanel spec={spec} update={update} /> : null}
-                      </div>
-                    ) : null}
-                  </section>
-                )
-              })
-            ) : (
-              <PieceList pieces={pieces} size={pieceSize} hidden={hiddenNow} selected={selectedNow} onPick={pickPiece} onToggle={toggleHidden} />
-            )}
-          </div>
-        </aside>
+      <div className={`workspace${chatOpen ? ' with-chat' : ''}${leftOpen ? '' : ' no-left'}`} style={{ '--left': `${leftW}px` } as React.CSSProperties}>
+        {leftOpen ? (
+          <aside className="panel panel-left" aria-label="Garment">
+            <div className="panel-tabs" role="tablist" aria-label="Panel">
+              <button type="button" role="tab" aria-selected={leftTab === 'design'} className="panel-tab" onClick={() => setLeftTab('design')}>
+                Garment
+              </button>
+              <button type="button" role="tab" aria-selected={leftTab === 'pieces'} className="panel-tab" onClick={() => setLeftTab('pieces')}>
+                Pieces {pieces.length ? <span className="count">{pieces.length}</span> : null}
+              </button>
+              <button type="button" className="btn-icon small panel-hide" onClick={() => setLeftOpen(false)} aria-label="Hide the side panel" title="Hide (Ctrl+\\)">
+                {ICONS.close}
+              </button>
+            </div>
+            <div className="panel-scroll">
+              {leftTab === 'design' ? (
+                <div className="inspector">
+                  <StyleFields spec={spec} update={update} />
+                  <FabricFields spec={spec} update={update} />
+                  <ColourFields spec={spec} update={update} />
+                  <OrderFields spec={spec} update={update} />
+                </div>
+              ) : (
+                <PieceList pieces={pieces} size={pieceSize} hidden={hiddenNow} selected={selectedNow} onPick={pickPiece} onToggle={toggleHidden} />
+              )}
+            </div>
+            <div className="resizer" role="separator" aria-orientation="vertical" aria-label="Resize the side panel" onPointerDown={startResize} onPointerMove={onResize} onPointerUp={endResize} onPointerCancel={endResize} onDoubleClick={() => setLeftW(300)} />
+          </aside>
+        ) : null}
 
         <main className="canvas">
           {tab === '3d' ? (
@@ -551,6 +538,39 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
                 </button>
                 <span className="dock-sep" aria-hidden="true" />
                 {zoomControls(zoom3d)}
+              </div>
+            </>
+          ) : null}
+
+          {tab === 'design' ? (
+            <>
+              <DesignCanvas spec={spec} update={update} command={designCmd} onZoom={setZoomDesign} onToast={props.onToast} />
+              {fillOpen ? (
+                <div className="popover fill-pop" role="dialog" aria-label="All-over print">
+                  <div className="popover-head">
+                    <h2>All-over print</h2>
+                    <button type="button" className="btn-icon small" onClick={() => setFillOpen(false)} aria-label="Close">
+                      {ICONS.close}
+                    </button>
+                  </div>
+                  <FillFields spec={spec} update={update} />
+                </div>
+              ) : null}
+              <div className="dock" role="toolbar" aria-label="Design tools">
+                <button type="button" className="dock-btn" onClick={() => setDesignCmd((c) => ({ kind: 'addText', n: c.n + 1 }))} title="Add text (T)">
+                  {ICONS.text}
+                  Text
+                </button>
+                <button type="button" className="dock-btn" onClick={() => setDesignCmd((c) => ({ kind: 'addImage', n: c.n + 1 }))} title="Add an image (or drop one on the garment)">
+                  {ICONS.image}
+                  Image
+                </button>
+                <button type="button" className={`dock-btn${fillOpen || spec.print.method === 'sublimation-all-over' ? ' on' : ''}`} aria-expanded={fillOpen} onClick={() => setFillOpen((o) => !o)} title="All-over print">
+                  {ICONS.fill}
+                  All-over
+                </button>
+                <span className="dock-sep" aria-hidden="true" />
+                {zoomControls(zoomDesign)}
               </div>
             </>
           ) : null}
@@ -629,6 +649,7 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
                 </div>
                 {preview?.pom?.length ? <Measurements preview={preview} /> : <p className="blank">{errors.length ? errors[0].message : 'Drafting…'}</p>}
               </div>
+              <SpecSheet spec={spec} update={update} />
             </div>
           ) : null}
         </main>

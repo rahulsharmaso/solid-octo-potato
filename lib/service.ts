@@ -1,7 +1,7 @@
 import { draftPattern, type PatternSet } from './engine/pattern'
 import { renderDxf } from './export/dxf'
 import { renderPatternPdf } from './export/pdf'
-import { renderPrintSvg } from './export/print'
+import { hasPrint, renderPrintSvg } from './export/print'
 import { renderNestSvg, renderSizeSvg } from './export/svg'
 import { renderTechPack } from './export/techpack'
 import { type Pom, pointsOfMeasure } from './pom'
@@ -51,7 +51,7 @@ export function previewPattern(input: unknown): PatternPreview {
     sizes: set.sizes.map((s) => ({ size: s.size, svg: renderSizeSvg(set, s), pieceCount: s.pieces.length, warnings: s.warnings, pieces: s.pieces.map((p) => ({ id: p.id, name: p.name, quantity: p.quantity, material: p.material, onFold: !!p.onFold })) })),
     nestSvg: renderNestSvg(set, nestPieceId(set)),
     nestPiece: set.sizes[0]?.pieces.find((p) => p.id === nestPieceId(set))?.name,
-    printSvg: set.spec.print.method === 'none' ? undefined : renderPrintSvg(set, middle(set)),
+    printSvg: hasPrint(set.spec) ? renderPrintSvg(set, middle(set)) : undefined,
   }
 }
 

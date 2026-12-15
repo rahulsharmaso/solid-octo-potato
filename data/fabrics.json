@@ -2,39 +2,724 @@
   "_note": "PLACEHOLDER catalog for the prototype. Prices are rough INR assumptions for costing logic only, NOT supplier quotes. Replace with real supplier catalog data before quoting any customer.",
   "currency": "INR",
   "fabrics": [
-    { "id": "poly-fleece-300", "name": "100% polyester brushed fleece, 300 gsm", "composition": "100% polyester", "gsm": 300, "usableWidthMm": 1500, "pricePerMeter": 260, "sublimationOk": true, "role": "shell", "garments": ["hoodie"], "stretch": "low" },
-    { "id": "poly-loopknit-260", "name": "100% polyester loop-knit French terry, 260 gsm", "composition": "100% polyester", "gsm": 260, "usableWidthMm": 1600, "pricePerMeter": 230, "sublimationOk": true, "role": "shell", "garments": ["hoodie"], "stretch": "low" },
-    { "id": "cotton-fleece-320", "name": "Cotton-rich fleece (80/20 cotton/poly), 320 gsm", "composition": "80% cotton, 20% polyester", "gsm": 320, "usableWidthMm": 1800, "pricePerMeter": 340, "sublimationOk": false, "role": "shell", "garments": ["hoodie"], "stretch": "low" },
-    { "id": "poly-jersey-160", "name": "100% polyester interlock jersey, 160 gsm", "composition": "100% polyester", "gsm": 160, "usableWidthMm": 1700, "pricePerMeter": 170, "sublimationOk": true, "role": "shell", "garments": ["tshirt"], "stretch": "medium" },
-    { "id": "cotton-jersey-180", "name": "Combed cotton single jersey, 180 gsm", "composition": "100% cotton", "gsm": 180, "usableWidthMm": 1800, "pricePerMeter": 210, "sublimationOk": false, "role": "shell", "garments": ["tshirt"], "stretch": "medium" },
-    { "id": "poly-poplin-110", "name": "Polyester poplin (peach finish), 110 gsm", "composition": "100% polyester", "gsm": 110, "usableWidthMm": 1450, "pricePerMeter": 160, "sublimationOk": true, "role": "shell", "garments": ["shirt"], "stretch": "none" },
-    { "id": "viscose-rayon-120", "name": "Viscose rayon challis, 120 gsm", "composition": "100% viscose", "gsm": 120, "usableWidthMm": 1400, "pricePerMeter": 190, "sublimationOk": false, "role": "shell", "garments": ["shirt"], "stretch": "none" },
-    { "id": "cotton-poplin-120", "name": "Cotton poplin, 120 gsm", "composition": "100% cotton", "gsm": 120, "usableWidthMm": 1450, "pricePerMeter": 220, "sublimationOk": false, "role": "shell", "garments": ["shirt"], "stretch": "none" },
-    { "id": "poly-twill-240", "name": "Polyester stretch twill, 240 gsm", "composition": "96% polyester, 4% spandex", "gsm": 240, "usableWidthMm": 1450, "pricePerMeter": 240, "sublimationOk": true, "role": "shell", "garments": ["trousers"], "stretch": "low" },
-    { "id": "cotton-twill-260", "name": "Cotton stretch chino twill, 260 gsm", "composition": "98% cotton, 2% spandex", "gsm": 260, "usableWidthMm": 1450, "pricePerMeter": 290, "sublimationOk": false, "role": "shell", "garments": ["trousers"], "stretch": "low" },
-    { "id": "poly-jersey-180", "name": "Polyester jersey lining, 180 gsm", "composition": "100% polyester", "gsm": 180, "usableWidthMm": 1600, "pricePerMeter": 150, "sublimationOk": true, "role": "lining", "garments": [], "stretch": "medium" },
-    { "id": "poly-cotton-pocketing", "name": "Poly-cotton pocketing, 110 gsm", "composition": "65% polyester, 35% cotton", "gsm": 110, "usableWidthMm": 1500, "pricePerMeter": 90, "sublimationOk": false, "role": "pocketing", "garments": [], "stretch": "none" },
-    { "id": "poly-rib-2x2", "name": "2x2 rib, polyester/spandex", "composition": "95% polyester, 5% spandex", "gsm": 280, "usableWidthMm": 1000, "pricePerMeter": 220, "sublimationOk": true, "role": "rib", "garments": [], "stretch": "high" },
-    { "id": "fusible-interfacing", "name": "Woven fusible interfacing, 60 gsm", "composition": "100% polyester", "gsm": 60, "usableWidthMm": 1000, "pricePerMeter": 70, "sublimationOk": false, "role": "interfacing", "garments": [], "stretch": "none" }
+    {
+      "id": "cotton-jersey-180",
+      "short": "Cotton jersey",
+      "name": "Combed cotton single jersey, 180 gsm",
+      "composition": "100% cotton",
+      "gsm": 180,
+      "usableWidthMm": 1800,
+      "pricePerMeter": 210,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "tshirt"
+      ],
+      "stretch": "medium"
+    },
+    {
+      "id": "cotton-jersey-150",
+      "short": "Light cotton jersey",
+      "name": "Combed cotton single jersey, 150 gsm",
+      "composition": "100% cotton",
+      "gsm": 150,
+      "usableWidthMm": 1800,
+      "pricePerMeter": 185,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "tshirt"
+      ],
+      "stretch": "medium"
+    },
+    {
+      "id": "cotton-jersey-240",
+      "short": "Heavy cotton jersey",
+      "name": "Heavyweight cotton single jersey, 240 gsm",
+      "composition": "100% cotton",
+      "gsm": 240,
+      "usableWidthMm": 1800,
+      "pricePerMeter": 290,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "tshirt"
+      ],
+      "stretch": "low"
+    },
+    {
+      "id": "organic-jersey-180",
+      "short": "Organic cotton jersey",
+      "name": "Organic cotton single jersey, 180 gsm",
+      "composition": "100% organic cotton",
+      "gsm": 180,
+      "usableWidthMm": 1800,
+      "pricePerMeter": 260,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "tshirt"
+      ],
+      "stretch": "medium"
+    },
+    {
+      "id": "slub-jersey-160",
+      "short": "Slub cotton jersey",
+      "name": "Slub cotton single jersey, 160 gsm",
+      "composition": "100% cotton",
+      "gsm": 160,
+      "usableWidthMm": 1750,
+      "pricePerMeter": 220,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "tshirt"
+      ],
+      "stretch": "medium"
+    },
+    {
+      "id": "stretch-jersey-200",
+      "short": "Stretch cotton jersey",
+      "name": "Cotton elastane single jersey, 200 gsm",
+      "composition": "95% cotton, 5% elastane",
+      "gsm": 200,
+      "usableWidthMm": 1600,
+      "pricePerMeter": 250,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "tshirt"
+      ],
+      "stretch": "high"
+    },
+    {
+      "id": "pique-220",
+      "short": "Cotton piqué",
+      "name": "Cotton piqué knit, 220 gsm",
+      "composition": "100% cotton",
+      "gsm": 220,
+      "usableWidthMm": 1800,
+      "pricePerMeter": 260,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "tshirt"
+      ],
+      "stretch": "low"
+    },
+    {
+      "id": "triblend-145",
+      "short": "Tri-blend jersey",
+      "name": "Tri-blend single jersey, 145 gsm",
+      "composition": "50% polyester, 25% cotton, 25% rayon",
+      "gsm": 145,
+      "usableWidthMm": 1700,
+      "pricePerMeter": 240,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "tshirt"
+      ],
+      "stretch": "medium"
+    },
+    {
+      "id": "modal-jersey-170",
+      "short": "Modal jersey",
+      "name": "Modal elastane jersey, 170 gsm",
+      "composition": "92% modal, 8% elastane",
+      "gsm": 170,
+      "usableWidthMm": 1600,
+      "pricePerMeter": 300,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "tshirt"
+      ],
+      "stretch": "high"
+    },
+    {
+      "id": "poly-jersey-160",
+      "short": "Polyester jersey",
+      "name": "Polyester interlock jersey, 160 gsm",
+      "composition": "100% polyester",
+      "gsm": 160,
+      "usableWidthMm": 1700,
+      "pricePerMeter": 170,
+      "sublimationOk": true,
+      "role": "shell",
+      "garments": [
+        "tshirt"
+      ],
+      "stretch": "medium"
+    },
+    {
+      "id": "cotton-fleece-320",
+      "short": "Cotton fleece",
+      "name": "Cotton-rich brushed fleece, 320 gsm",
+      "composition": "80% cotton, 20% polyester",
+      "gsm": 320,
+      "usableWidthMm": 1800,
+      "pricePerMeter": 340,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "hoodie"
+      ],
+      "stretch": "low"
+    },
+    {
+      "id": "cotton-fleece-400",
+      "short": "Heavy cotton fleece",
+      "name": "Heavyweight brushed cotton fleece, 400 gsm",
+      "composition": "100% cotton",
+      "gsm": 400,
+      "usableWidthMm": 1800,
+      "pricePerMeter": 430,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "hoodie"
+      ],
+      "stretch": "low"
+    },
+    {
+      "id": "cotton-terry-300",
+      "short": "Cotton French terry",
+      "name": "Cotton loopback French terry, 300 gsm",
+      "composition": "100% cotton",
+      "gsm": 300,
+      "usableWidthMm": 1800,
+      "pricePerMeter": 330,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "hoodie"
+      ],
+      "stretch": "low"
+    },
+    {
+      "id": "organic-terry-340",
+      "short": "Organic French terry",
+      "name": "Organic cotton loopback French terry, 340 gsm",
+      "composition": "100% organic cotton",
+      "gsm": 340,
+      "usableWidthMm": 1800,
+      "pricePerMeter": 390,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "hoodie"
+      ],
+      "stretch": "low"
+    },
+    {
+      "id": "polycotton-fleece-280",
+      "short": "Poly-cotton fleece",
+      "name": "Poly-cotton brushed fleece, 280 gsm",
+      "composition": "50% cotton, 50% polyester",
+      "gsm": 280,
+      "usableWidthMm": 1800,
+      "pricePerMeter": 250,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "hoodie"
+      ],
+      "stretch": "low"
+    },
+    {
+      "id": "waffle-260",
+      "short": "Waffle knit",
+      "name": "Cotton waffle knit, 260 gsm",
+      "composition": "100% cotton",
+      "gsm": 260,
+      "usableWidthMm": 1700,
+      "pricePerMeter": 300,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "hoodie"
+      ],
+      "stretch": "medium"
+    },
+    {
+      "id": "scuba-320",
+      "short": "Scuba knit",
+      "name": "Polyester scuba knit, 320 gsm",
+      "composition": "95% polyester, 5% elastane",
+      "gsm": 320,
+      "usableWidthMm": 1500,
+      "pricePerMeter": 280,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "hoodie"
+      ],
+      "stretch": "medium"
+    },
+    {
+      "id": "poly-loopknit-260",
+      "short": "Polyester French terry",
+      "name": "Polyester loopback French terry, 260 gsm",
+      "composition": "100% polyester",
+      "gsm": 260,
+      "usableWidthMm": 1600,
+      "pricePerMeter": 230,
+      "sublimationOk": true,
+      "role": "shell",
+      "garments": [
+        "hoodie"
+      ],
+      "stretch": "low"
+    },
+    {
+      "id": "poly-fleece-300",
+      "short": "Polyester fleece",
+      "name": "Polyester brushed fleece, 300 gsm",
+      "composition": "100% polyester",
+      "gsm": 300,
+      "usableWidthMm": 1500,
+      "pricePerMeter": 260,
+      "sublimationOk": true,
+      "role": "shell",
+      "garments": [
+        "hoodie"
+      ],
+      "stretch": "low"
+    },
+    {
+      "id": "cotton-poplin-120",
+      "short": "Cotton poplin",
+      "name": "Cotton poplin, 120 gsm",
+      "composition": "100% cotton",
+      "gsm": 120,
+      "usableWidthMm": 1450,
+      "pricePerMeter": 220,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "shirt"
+      ],
+      "stretch": "none"
+    },
+    {
+      "id": "oxford-140",
+      "short": "Oxford cotton",
+      "name": "Cotton oxford, 140 gsm",
+      "composition": "100% cotton",
+      "gsm": 140,
+      "usableWidthMm": 1450,
+      "pricePerMeter": 240,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "shirt"
+      ],
+      "stretch": "none"
+    },
+    {
+      "id": "chambray-130",
+      "short": "Chambray",
+      "name": "Cotton chambray, 130 gsm",
+      "composition": "100% cotton",
+      "gsm": 130,
+      "usableWidthMm": 1450,
+      "pricePerMeter": 250,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "shirt"
+      ],
+      "stretch": "none"
+    },
+    {
+      "id": "linen-160",
+      "short": "Linen",
+      "name": "Washed linen, 160 gsm",
+      "composition": "100% linen",
+      "gsm": 160,
+      "usableWidthMm": 1400,
+      "pricePerMeter": 420,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "shirt"
+      ],
+      "stretch": "none"
+    },
+    {
+      "id": "linen-cotton-150",
+      "short": "Linen cotton",
+      "name": "Linen cotton blend, 150 gsm",
+      "composition": "55% linen, 45% cotton",
+      "gsm": 150,
+      "usableWidthMm": 1400,
+      "pricePerMeter": 320,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "shirt"
+      ],
+      "stretch": "none"
+    },
+    {
+      "id": "flannel-170",
+      "short": "Cotton flannel",
+      "name": "Brushed cotton flannel, 170 gsm",
+      "composition": "100% cotton",
+      "gsm": 170,
+      "usableWidthMm": 1450,
+      "pricePerMeter": 280,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "shirt"
+      ],
+      "stretch": "none"
+    },
+    {
+      "id": "seersucker-120",
+      "short": "Seersucker",
+      "name": "Cotton seersucker, 120 gsm",
+      "composition": "100% cotton",
+      "gsm": 120,
+      "usableWidthMm": 1400,
+      "pricePerMeter": 260,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "shirt"
+      ],
+      "stretch": "none"
+    },
+    {
+      "id": "viscose-rayon-120",
+      "short": "Viscose challis",
+      "name": "Viscose rayon challis, 120 gsm",
+      "composition": "100% viscose",
+      "gsm": 120,
+      "usableWidthMm": 1400,
+      "pricePerMeter": 190,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "shirt"
+      ],
+      "stretch": "none"
+    },
+    {
+      "id": "poly-poplin-110",
+      "short": "Polyester poplin",
+      "name": "Polyester poplin, peach finish, 110 gsm",
+      "composition": "100% polyester",
+      "gsm": 110,
+      "usableWidthMm": 1450,
+      "pricePerMeter": 160,
+      "sublimationOk": true,
+      "role": "shell",
+      "garments": [
+        "shirt"
+      ],
+      "stretch": "none"
+    },
+    {
+      "id": "cotton-twill-260",
+      "short": "Stretch chino twill",
+      "name": "Cotton stretch chino twill, 260 gsm",
+      "composition": "98% cotton, 2% elastane",
+      "gsm": 260,
+      "usableWidthMm": 1450,
+      "pricePerMeter": 290,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "trousers"
+      ],
+      "stretch": "low"
+    },
+    {
+      "id": "cotton-twill-300",
+      "short": "Cotton drill",
+      "name": "Heavy cotton drill twill, 300 gsm",
+      "composition": "100% cotton",
+      "gsm": 300,
+      "usableWidthMm": 1500,
+      "pricePerMeter": 300,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "trousers"
+      ],
+      "stretch": "none"
+    },
+    {
+      "id": "denim-12oz",
+      "short": "Denim",
+      "name": "Rigid cotton denim, 12 oz (400 gsm)",
+      "composition": "100% cotton",
+      "gsm": 400,
+      "usableWidthMm": 1500,
+      "pricePerMeter": 380,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "trousers"
+      ],
+      "stretch": "none"
+    },
+    {
+      "id": "stretch-denim-11oz",
+      "short": "Stretch denim",
+      "name": "Stretch denim, 11 oz (370 gsm)",
+      "composition": "98% cotton, 2% elastane",
+      "gsm": 370,
+      "usableWidthMm": 1450,
+      "pricePerMeter": 390,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "trousers"
+      ],
+      "stretch": "low"
+    },
+    {
+      "id": "corduroy-300",
+      "short": "Corduroy",
+      "name": "14-wale cotton corduroy, 300 gsm",
+      "composition": "100% cotton",
+      "gsm": 300,
+      "usableWidthMm": 1450,
+      "pricePerMeter": 360,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "trousers"
+      ],
+      "stretch": "none"
+    },
+    {
+      "id": "linen-220",
+      "short": "Heavy linen",
+      "name": "Linen trouser weight, 220 gsm",
+      "composition": "100% linen",
+      "gsm": 220,
+      "usableWidthMm": 1400,
+      "pricePerMeter": 450,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "trousers"
+      ],
+      "stretch": "none"
+    },
+    {
+      "id": "ripstop-220",
+      "short": "Cotton ripstop",
+      "name": "Cotton ripstop, 220 gsm",
+      "composition": "100% cotton",
+      "gsm": 220,
+      "usableWidthMm": 1500,
+      "pricePerMeter": 310,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "trousers"
+      ],
+      "stretch": "none"
+    },
+    {
+      "id": "suiting-260",
+      "short": "Wool-blend suiting",
+      "name": "Wool polyester suiting with stretch, 260 gsm",
+      "composition": "68% polyester, 30% wool, 2% elastane",
+      "gsm": 260,
+      "usableWidthMm": 1500,
+      "pricePerMeter": 520,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "trousers"
+      ],
+      "stretch": "low"
+    },
+    {
+      "id": "poly-twill-240",
+      "short": "Polyester twill",
+      "name": "Polyester stretch twill, 240 gsm",
+      "composition": "96% polyester, 4% elastane",
+      "gsm": 240,
+      "usableWidthMm": 1450,
+      "pricePerMeter": 240,
+      "sublimationOk": false,
+      "role": "shell",
+      "garments": [
+        "trousers"
+      ],
+      "stretch": "low"
+    },
+    {
+      "id": "poly-jersey-180",
+      "short": "Polyester jersey",
+      "name": "Polyester jersey lining, 180 gsm",
+      "composition": "100% polyester",
+      "gsm": 180,
+      "usableWidthMm": 1600,
+      "pricePerMeter": 150,
+      "sublimationOk": true,
+      "role": "lining",
+      "garments": [],
+      "stretch": "medium"
+    },
+    {
+      "id": "poly-cotton-pocketing",
+      "short": "Pocketing",
+      "name": "Poly-cotton pocketing, 110 gsm",
+      "composition": "65% polyester, 35% cotton",
+      "gsm": 110,
+      "usableWidthMm": 1500,
+      "pricePerMeter": 90,
+      "sublimationOk": false,
+      "role": "pocketing",
+      "garments": [],
+      "stretch": "none"
+    },
+    {
+      "id": "poly-rib-2x2",
+      "short": "2x2 rib",
+      "name": "2x2 rib, polyester/spandex",
+      "composition": "95% polyester, 5% spandex",
+      "gsm": 280,
+      "usableWidthMm": 1000,
+      "pricePerMeter": 220,
+      "sublimationOk": true,
+      "role": "rib",
+      "garments": [],
+      "stretch": "high"
+    },
+    {
+      "id": "fusible-interfacing",
+      "short": "Fusible interfacing",
+      "name": "Woven fusible interfacing, 60 gsm",
+      "composition": "100% polyester",
+      "gsm": 60,
+      "usableWidthMm": 1000,
+      "pricePerMeter": 70,
+      "sublimationOk": false,
+      "role": "interfacing",
+      "garments": [],
+      "stretch": "none"
+    }
   ],
   "trims": {
-    "drawcord": { "name": "Flat drawcord 10 mm, 1.4 m, with metal tips", "unitCost": 12 },
-    "eyelets": { "name": "Metal eyelets (pair)", "unitCost": 6 },
-    "button": { "name": "4-hole polyester button, 18L (11 mm)", "unitCost": 1.5 },
-    "trouserButton": { "name": "Trouser button or shank button, 20 mm", "unitCost": 4 },
-    "flyZip": { "name": "YKK-type no. 4 metal fly zip, 18 cm", "unitCost": 18 },
-    "mainLabel": { "name": "Woven main label", "unitCost": 5 },
-    "careLabel": { "name": "Printed care/size label", "unitCost": 2 },
-    "polybag": { "name": "Polybag with warning print", "unitCost": 6 }
+    "drawcord": {
+      "name": "Flat drawcord 10 mm, 1.4 m, with metal tips",
+      "unitCost": 12
+    },
+    "eyelets": {
+      "name": "Metal eyelets (pair)",
+      "unitCost": 6
+    },
+    "button": {
+      "name": "4-hole polyester button, 18L (11 mm)",
+      "unitCost": 1.5
+    },
+    "trouserButton": {
+      "name": "Trouser button or shank button, 20 mm",
+      "unitCost": 4
+    },
+    "flyZip": {
+      "name": "YKK-type no. 4 metal fly zip, 18 cm",
+      "unitCost": 18
+    },
+    "mainLabel": {
+      "name": "Woven main label",
+      "unitCost": 5
+    },
+    "careLabel": {
+      "name": "Printed care/size label",
+      "unitCost": 2
+    },
+    "polybag": {
+      "name": "Polybag with warning print",
+      "unitCost": 6
+    }
   },
   "processCosts": {
     "sublimationPerMeter": 90,
     "screenPrintPerPlacement": 25,
     "cmtPerUnitByGarment": {
-      "hoodie": [{ "minQty": 25, "cost": 180 }, { "minQty": 50, "cost": 150 }, { "minQty": 100, "cost": 125 }, { "minQty": 300, "cost": 105 }],
-      "tshirt": [{ "minQty": 25, "cost": 70 }, { "minQty": 50, "cost": 60 }, { "minQty": 100, "cost": 50 }, { "minQty": 300, "cost": 42 }],
-      "shirt": [{ "minQty": 25, "cost": 220 }, { "minQty": 50, "cost": 190 }, { "minQty": 100, "cost": 160 }, { "minQty": 300, "cost": 135 }],
-      "trousers": [{ "minQty": 25, "cost": 240 }, { "minQty": 50, "cost": 205 }, { "minQty": 100, "cost": 175 }, { "minQty": 300, "cost": 150 }]
+      "hoodie": [
+        {
+          "minQty": 25,
+          "cost": 180
+        },
+        {
+          "minQty": 50,
+          "cost": 150
+        },
+        {
+          "minQty": 100,
+          "cost": 125
+        },
+        {
+          "minQty": 300,
+          "cost": 105
+        }
+      ],
+      "tshirt": [
+        {
+          "minQty": 25,
+          "cost": 70
+        },
+        {
+          "minQty": 50,
+          "cost": 60
+        },
+        {
+          "minQty": 100,
+          "cost": 50
+        },
+        {
+          "minQty": 300,
+          "cost": 42
+        }
+      ],
+      "shirt": [
+        {
+          "minQty": 25,
+          "cost": 220
+        },
+        {
+          "minQty": 50,
+          "cost": 190
+        },
+        {
+          "minQty": 100,
+          "cost": 160
+        },
+        {
+          "minQty": 300,
+          "cost": 135
+        }
+      ],
+      "trousers": [
+        {
+          "minQty": 25,
+          "cost": 240
+        },
+        {
+          "minQty": 50,
+          "cost": 205
+        },
+        {
+          "minQty": 100,
+          "cost": 175
+        },
+        {
+          "minQty": 300,
+          "cost": 150
+        }
+      ]
     },
     "samplingFlat": 2500,
     "markerEfficiency": 0.78,

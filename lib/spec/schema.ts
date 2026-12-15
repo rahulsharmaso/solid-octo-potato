@@ -50,6 +50,36 @@ export const ArtworkSchema = ArtworkCoreSchema.extend({
 })
 export type Artwork = z.infer<typeof ArtworkSchema>
 
+export const FONTS = ['sans', 'bold', 'serif', 'mono'] as const
+
+/**
+ * A print placed by hand on the design canvas: text or an image.
+ * x is the centre in mm from the centre line, positive to the viewer's right on
+ * that side. y is the top edge in mm below the high point of the shoulder (tops)
+ * or the top of the waistband (trousers).
+ */
+export const GraphicCoreSchema = z.object({
+  id: z.string().min(1).max(40),
+  side: z.enum(['front', 'back']),
+  kind: z.enum(['text', 'image']),
+  x: z.number().min(-450).max(450),
+  y: z.number().min(-100).max(1100),
+  w: z.number().min(10).max(600).describe('Width, mm'),
+  h: z.number().min(5).max(600).describe('Height, mm'),
+  rotation: z.number().min(-180).max(180).default(0),
+  text: z.string().max(80).default(''),
+  font: z.enum(FONTS).default('bold'),
+  color: hex.default('#ffffff'),
+})
+export const GraphicSchema = GraphicCoreSchema.extend({
+  imageDataUrl: z
+    .string()
+    .max(3_000_000)
+    .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/)
+    .optional(),
+})
+export type Graphic = z.infer<typeof GraphicSchema>
+
 const QtySchema = z.object({ S: z.number().int().min(0), M: z.number().int().min(0), L: z.number().int().min(0), XL: z.number().int().min(0) })
 
 const CoreShape = {
@@ -96,6 +126,8 @@ const CoreShape = {
 export const GarmentSpecSchema = z.object({
   ...CoreShape,
   artwork: ArtworkSchema,
+  /** Text and images placed on the design canvas. */
+  graphics: z.array(GraphicSchema).max(24).default([]),
   /** FreeSewing option overrides in percent, keyed by option name. Bounded per garment in lib/garments. */
   adjust: z.record(z.string(), z.number()).default({}),
   /** Per-size body measurement overrides in mm, on top of the base size chart. */
@@ -104,15 +136,19 @@ export const GarmentSpecSchema = z.object({
 export type GarmentSpec = z.infer<typeof GarmentSpecSchema>
 
 /** What the LLM is allowed to produce. */
-export const AgentSpecSchema = z.object({ ...CoreShape, artwork: ArtworkCoreSchema })
+export const AgentSpecSchema = z.object({
+  ...CoreShape,
+  artwork: ArtworkCoreSchema,
+  graphics: z.array(GraphicCoreSchema).max(24).describe('Prints placed on the garment. Add text with kind "text". Keep image items (kind "image") exactly as given.'),
+})
 export type AgentSpec = z.infer<typeof AgentSpecSchema>
 
 export const GARMENT_LABELS: Record<Garment, string> = { hoodie: 'Hoodie', tshirt: 'T-shirt', shirt: 'Shirt', trousers: 'Trousers' }
 
 export const DEFAULT_FABRIC: Record<Garment, string> = {
-  hoodie: 'poly-fleece-300',
-  tshirt: 'poly-jersey-160',
-  shirt: 'poly-poplin-110',
+  hoodie: 'cotton-fleece-320',
+  tshirt: 'cotton-jersey-180',
+  shirt: 'cotton-poplin-120',
   trousers: 'cotton-twill-260',
 }
 
@@ -130,7 +166,7 @@ export const DEFAULT_SPEC: GarmentSpec = {
     shirt: { hem: 'curved', cuff: 'barrel', boxPleat: false, collar: 'classic' },
     trousers: { leg: 'straight', backPockets: true, waistband: 'standard', beltLoops: true },
   },
-  shellFabricId: 'poly-fleece-300',
+  shellFabricId: 'cotton-fleece-320',
   print: { method: 'none', description: '' },
   artwork: {
     source: 'none',
@@ -145,6 +181,7 @@ export const DEFAULT_SPEC: GarmentSpec = {
   quantityPerSize: { S: 10, M: 20, L: 20, XL: 10 },
   seamAllowanceMm: 10,
   notes: '',
+  graphics: [],
   adjust: {},
   sizeChartOverrides: {},
 }

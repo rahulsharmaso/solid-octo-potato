@@ -13,7 +13,13 @@ const CURRENT = 'ctp.current.v2'
 export function loadDesigns(): SavedDesign[] {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? '[]') as SavedDesign[]
-    return raw.filter((d) => GarmentSpecSchema.safeParse(d.spec).success).sort((a, b) => b.updatedAt - a.updatedAt)
+    const out: SavedDesign[] = []
+    for (const d of raw) {
+      // Parse to fill fields added since the design was saved.
+      const p = GarmentSpecSchema.safeParse(d.spec)
+      if (p.success) out.push({ ...d, spec: p.data })
+    }
+    return out.sort((a, b) => b.updatedAt - a.updatedAt)
   } catch {
     return []
   }
@@ -25,7 +31,7 @@ export function saveDesigns(list: SavedDesign[]): { ok: boolean; droppedImages: 
     localStorage.setItem(KEY, JSON.stringify(list))
     return { ok: true, droppedImages: false }
   } catch {
-    const slim = list.map((d) => ({ ...d, spec: { ...d.spec, artwork: { ...d.spec.artwork, imageDataUrl: undefined } } }))
+    const slim = list.map((d) => ({ ...d, spec: { ...d.spec, artwork: { ...d.spec.artwork, imageDataUrl: undefined }, graphics: d.spec.graphics.filter((g) => g.kind !== 'image') } }))
     try {
       localStorage.setItem(KEY, JSON.stringify(slim))
       return { ok: true, droppedImages: true }
@@ -50,7 +56,7 @@ export function saveCurrent(spec: GarmentSpec, designId?: string) {
     localStorage.setItem(CURRENT, JSON.stringify({ spec, designId }))
   } catch {
     try {
-      localStorage.setItem(CURRENT, JSON.stringify({ spec: { ...spec, artwork: { ...spec.artwork, imageDataUrl: undefined } }, designId }))
+      localStorage.setItem(CURRENT, JSON.stringify({ spec: { ...spec, artwork: { ...spec.artwork, imageDataUrl: undefined }, graphics: spec.graphics.filter((g) => g.kind !== 'image') }, designId }))
     } catch {
       /* storage full or blocked: the studio still works, it just won't restore */
     }

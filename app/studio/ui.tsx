@@ -30,6 +30,26 @@ export function Segmented<T extends string>(props: {
   )
 }
 
+export function Select<T extends string>(props: { label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+  const id = `sel-${props.label.replace(/\W+/g, '-').toLowerCase()}`
+  return (
+    <div className="select-field">
+      <label htmlFor={id} className="field-label">
+        {props.label}
+      </label>
+      <div className="select">
+        <select id={id} value={props.value} onChange={(e) => props.onChange(e.target.value as T)}>
+          {props.options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  )
+}
+
 export function Toggle(props: { label: string; checked: boolean; onChange: (v: boolean) => void; hint?: string }) {
   return (
     <label className="toggle">
