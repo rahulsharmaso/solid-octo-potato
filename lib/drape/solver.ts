@@ -21,7 +21,8 @@ export interface ClothSetup {
   invMass: Float64Array
   /** Pairs of particles and their rest length */
   stretch: { i: Int32Array; j: Int32Array; rest: Float64Array }
-  bend: { i: Int32Array; j: Int32Array; rest: Float64Array }
+  /** k: per-constraint stiffness, for interfaced parts such as a collar */
+  bend: { i: Int32Array; j: Int32Array; rest: Float64Array; k?: Float64Array }
   seams: SeamLink[]
   /** Particles held still (a waistband on a hanger, for example) */
   pinned?: number[]
@@ -79,7 +80,8 @@ export class Cloth {
     return [x[s.b0 * 3] * (1 - t) + x[s.b1 * 3] * t, x[s.b0 * 3 + 1] * (1 - t) + x[s.b1 * 3 + 1] * t, x[s.b0 * 3 + 2] * (1 - t) + x[s.b1 * 3 + 2] * t]
   }
 
-  private distances(c: { i: Int32Array; j: Int32Array; rest: Float64Array }, k: number, compressOnly = false) {
+  private distances(c: { i: Int32Array; j: Int32Array; rest: Float64Array; k?: Float64Array }, k0: number, compressOnly = false) {
+    const K = c.k
     const x = this.x
     const w = this.w
     const I = c.i
@@ -99,7 +101,7 @@ export class Cloth {
       if (d < 1e-9) continue
       const C = d - R[e]
       if (compressOnly && C > 0) continue
-      const s = (k * C) / (d * ws)
+      const s = ((K ? K[e] : k0) * C) / (d * ws)
       x[a] += dx * s * wa
       x[a + 1] += dy * s * wa
       x[a + 2] += dz * s * wa

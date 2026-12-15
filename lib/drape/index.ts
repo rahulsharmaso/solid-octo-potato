@@ -36,6 +36,10 @@ interface Instance {
   trim?: boolean
   /** Holds on the body like a waistband: sits a little snug and grips */
   grip?: boolean
+  /** Pressed into the shape it is placed in, like a collar's fold line */
+  pressed?: boolean
+  /** Interfaced: much stiffer against bending than the shell fabric */
+  stiff?: boolean
 }
 
 interface Layout {
@@ -590,12 +594,197 @@ function hoodieLayout({ m, pieces, fabric, len, path, points }: LayoutCtx): Layo
   return { instances, seams }
 }
 
+/**
+ * Shirt (Simon): two fronts buttoned at centre front, a back gathered into the yoke,
+ * long set-in sleeves following the arm, closed cuffs, and a collar on a stand with
+ * its fold pressed in. Sleeve plackets and pockets aren't sewn yet.
+ */
+function shirtLayout({ m, pieces, fabric, len, path, points }: LayoutCtx): Layout {
+  const P = points as Record<string, Record<string, Pt>>
+  const fronts = pieces.filter((p) => p.id === 'front-left' || p.id === 'front-right')
+  const sleeve = pieces.find((p) => p.id === 'sleeve')!
+  const half = Math.max(...fronts.flatMap((f) => f.sewLine.map((p) => Math.abs(p.x))))
+  const walk = ellipseWalker(half / 1.38, (half / 1.38) * 0.74, 6)
+  const scale = walk.total / 2 / (2 * half)
+  const lift = 34
+  const Y = (y: number) => m.marks.hps + lift - y
+  // Each half front is drawn with its centre at x = 0: mirror it so the wearer's left
+  // front sits on the left (-x).
+  const placeFront = (p: Pt): V3 => {
+    const [x, z] = walk.at(-p.x * scale, false)
+    return [x, Y(p.y), z]
+  }
+  const placeBack = (p: Pt): V3 => {
+    const [x, z] = walk.at(-p.x * scale, true)
+    return [x, Y(p.y), z]
+  }
+  const mirror = (o: Record<string, Pt>) => {
+    const out: Record<string, Pt> = { ...o }
+    for (const [k, v] of Object.entries(o)) if (Math.abs(v.x) > 0.5) out[`${k}_m`] = { x: -v.x, y: v.y }
+    return out
+  }
+  const yokeNamed = mirror(P.yoke ?? {})
+  const frontKeys = ['cfNeck', 'hps', 'shoulder', 'armhole', 'armholePitch', 'bballEnd', 'cfHem']
+  const backKeys = ['cbYoke', 'armholeYokeSplit', 'armholeYokeSplit_m', 'armhole', 'armhole_m', 'bballEnd', 'bballEnd_m', 'cbHem']
+  const yokeKeys = ['cbNeck', 'cbYoke', 'hps', 'hps_m', 'shoulder', 'shoulder_m', 'armholeYokeSplit', 'armholeYokeSplit_m']
+  // The fronts are cut with their button plackets past centre front. Buttoned, the two
+  // plackets lie over each other, so drape each front up to centre front and sew there.
+  const toCf = (id: string) => {
+    const f = fronts.find((p) => p.id === id)
+    const side = Math.sign(P[id]?.hps?.x ?? 1)
+    return f?.sewLine.filter((p) => side * p.x >= -0.5)
+  }
+  const instances: Instance[] = [
+    { name: 'frontL', piece: 'front-left', place: placeFront, keys: frontKeys, outline: toCf('front-left') },
+    { name: 'frontR', piece: 'front-right', place: placeFront, keys: frontKeys, outline: toCf('front-right') },
+    { name: 'back', piece: 'back', place: placeBack, keys: backKeys },
+    { name: 'yoke', piece: 'yoke', place: placeBack, keys: yokeKeys, named: yokeNamed },
+  ]
+  // Which front ends up on the wearer's right (+x).
+  const onRight = placeFront(P['front-right']?.hps ?? { x: -80, y: 0 })[0] > 0 ? 'frontR' : 'frontL'
+  const frontOn = (sd: Side) => (sd === 'R' ? onRight : onRight === 'frontR' ? 'frontL' : 'frontR')
+
+  // Sleeves: a tube from the shoulder joint that follows the arm and narrows to the wrist.
+  const sx = Math.max(...sleeve.sewLine.map((p) => p.x)) - Math.min(...sleeve.sewLine.map((p) => p.x))
+  const r = sx / (Math.PI * 2) + fabric.thickness
+  const top = Math.min(...sleeve.sewLine.map((p) => p.y))
+  const wristY = Math.max(...sleeve.sewLine.map((p) => p.y))
+  const capH = (P.sleeve?.bicepsLeft?.y ?? 0) - top
+  const tip = m.marks.shoulderTip
+  const joint: V3 = [tip[0] - 34, tip[1] - 48, tip[2]]
+  const { elbow, wrist } = m.marks
+  const far: V3 = [wrist[0] + (wrist[0] - elbow[0]) * 0.6, wrist[1] + (wrist[1] - elbow[1]) * 0.6, wrist[2] + (wrist[2] - elbow[2]) * 0.6]
+  const sleeveTube = (s: 1 | -1) => {
+    const rad = (a: number) => {
+      if (a < capH) return r
+      const [lo, hi] = spanAt(sleeve.sewLine, a + top)
+      return Math.max(r * 0.55, (hi - lo) / (Math.PI * 2) + fabric.thickness)
+    }
+    const tube = bentTube([[s * joint[0], joint[1], joint[2]], [s * elbow[0], elbow[1], elbow[2]], [s * far[0], far[1], far[2]]], rad)
+    return (along_: number, x: number) => tube(along_, x)
+  }
+  // The back half of the sleeve cap meets the yoke first, then the back.
+  const capBack = path('sleeve', 'top', 'bicepsLeft', 'backNotch')
+  const yokeArm = len('yoke', 'shoulder', 'armholeYokeSplit')
+  const backArm = len('back', 'armholeYokeSplit', 'armhole')
+  const sleeveNamed = { ...P.sleeve, ys: along(capBack, (polyLen(capBack) * yokeArm) / (yokeArm + backArm)) }
+  const sleeveKeys = ['top', 'bicepsLeft', 'bicepsRight', 'wristLeft', 'wristRight', 'frontNotch', 'backNotch', 'ys']
+  for (const sd of [1, -1] as const) {
+    const t = sleeveTube(sd)
+    instances.push({ name: sd > 0 ? 'sleeveR' : 'sleeveL', piece: 'sleeve', place: (p) => t(p.y - top - 10, p.x), keys: sleeveKeys, named: sleeveNamed })
+  }
+
+  const seams: SeamDef[] = []
+  seams.push({ a: { from: ['frontL', 'cfNeck'], to: ['frontL', 'cfHem'] }, b: { from: ['frontR', 'cfNeck'], to: ['frontR', 'cfHem'] } })
+  for (const sd of ['R', 'L'] as Side[]) {
+    const f = frontOn(sd)
+    const sl = sd === 'R' ? 'sleeveR' : 'sleeveL'
+    seams.push({ a: { from: [f, 'hps'], to: [f, 'shoulder'] }, b: { from: ['yoke', 'hps', sd], to: ['yoke', 'shoulder', sd] } })
+    seams.push({ a: { from: ['yoke', 'cbYoke'], to: ['yoke', 'armholeYokeSplit', sd] }, b: { from: ['back', 'cbYoke'], to: ['back', 'armholeYokeSplit', sd] } })
+    // The side seam runs down to where the shirt-tail curve starts.
+    seams.push({ a: { from: [f, 'armhole'], to: [f, 'bballEnd'] }, b: { from: ['back', 'armhole', sd], to: ['back', 'bballEnd', sd] } })
+    seams.push({ a: { from: [f, 'armhole'], to: [f, 'shoulder'], via: [f, 'armholePitch'] }, b: { from: [sl, 'bicepsRight'], to: [sl, 'top'], via: [sl, 'frontNotch'] } })
+    seams.push({ a: { from: ['yoke', 'shoulder', sd], to: ['yoke', 'armholeYokeSplit', sd] }, b: { from: [sl, 'top'], to: [sl, 'ys'] } })
+    seams.push({ a: { from: ['back', 'armholeYokeSplit', sd], to: ['back', 'armhole', sd] }, b: { from: [sl, 'ys'], to: [sl, 'bicepsLeft'], via: [sl, 'backNotch'] } })
+    seams.push({ a: { from: [sl, 'bicepsLeft'], to: [sl, 'wristLeft'] }, b: { from: [sl, 'bicepsRight'], to: [sl, 'wristRight'] } })
+  }
+
+  // Cuffs: closed round the wrist, their top edge sewn to the sleeve.
+  const cuff = P.cuff
+  const wl = P.sleeve?.wristLeft
+  const wr = P.sleeve?.wristRight
+  if (cuff && wl && wr) {
+    const cw = cuff.topRight.x - cuff.topLeft.x
+    for (const sd of [1, -1] as const) {
+      const t = sleeveTube(sd)
+      const name = sd > 0 ? 'cuffR' : 'cuffL'
+      const sl = sd > 0 ? 'sleeveR' : 'sleeveL'
+      instances.push({
+        name,
+        piece: 'cuff',
+        keys: ['topLeft', 'topRight', 'bottomLeft', 'bottomRight'],
+        spacing: 7,
+        place: (p) => t(wristY - top - 10 + (p.y - cuff.topLeft.y) + 4, wl.x + (wr.x - wl.x) * ((p.x - cuff.topLeft.x) / cw)),
+      })
+      seams.push({ a: { from: [name, 'topLeft'], to: [name, 'topRight'] }, b: { from: [sl, 'wristLeft'], to: [sl, 'wristRight'] } })
+      seams.push({ a: { from: [name, 'topLeft'], to: [name, 'bottomLeft'] }, b: { from: [name, 'topRight'], to: [name, 'bottomRight'] } })
+    }
+  }
+
+  // Collar stand round the neckline, and the collar on top of it, folded down.
+  const S = P['collar-stand']
+  const C = P.collar
+  if (S && C) {
+    const frontNeck = len('front-left', 'cfNeck', 'hps')
+    const yokeNeck = len('yoke', 'cbNeck', 'hps')
+    const bottom = path('collar-stand', 'leftBottomCf', 'rightBottomCf', 'bottomMid')
+    const B = polyLen(bottom)
+    const tot = 2 * (frontNeck + yokeNeck)
+    const standNamed = {
+      ...S,
+      nL: along(bottom, (B * frontNeck) / tot),
+      nR: along(bottom, (B * (frontNeck + 2 * yokeNeck)) / tot),
+    }
+    const cfHalf = S.rightCf.x
+    const R = (2 * cfHalf) / (Math.PI * 2) + 4
+    const neckBackY = Y(P.yoke?.cbNeck?.y ?? 20)
+    const neckFrontY = Y(P['front-left']?.cfNeck?.y ?? 70)
+    const ring = (x: number, up: number, out: number): V3 => {
+      const a = (x / cfHalf) * Math.PI
+      const yb = neckBackY + (neckFrontY - neckBackY) * (1 - Math.cos(a)) * 0.5
+      return [(R + out) * Math.sin(a), yb + up, -14 - (R + out) * Math.cos(a)]
+    }
+    const standBottom = (x: number) => {
+      const [lo, hi] = [S.bottomMid.y, S.rightBottomCf.y]
+      return lo + (hi - lo) * Math.min(1, (x / cfHalf) ** 2)
+    }
+    instances.push({
+      name: 'stand',
+      piece: 'collar-stand',
+      keys: ['leftBottomCf', 'rightBottomCf', 'bottomMid', 'leftTopCf', 'rightTopCf', 'topMid', 'nL', 'nR'],
+      named: standNamed,
+      spacing: 6,
+      pressed: true,
+      stiff: true,
+      grip: true,
+      place: (p) => ring(p.x, standBottom(Math.abs(p.x)) - p.y + 6, 2),
+    })
+    const standH = S.bottomMid.y - S.topMid.y
+    const lift_ = 6
+    const rise = 12
+    instances.push({
+      name: 'collar',
+      piece: 'collar',
+      keys: ['leftBottomEdge', 'rightBottomEdge', 'bottomMid', 'leftTopEdge', 'rightTopEdge', 'topMid'],
+      spacing: 6,
+      pressed: true,
+      stiff: true,
+      place: (p) => {
+        const edge = C.bottomMid.y + (C.rightBottomEdge.y - C.bottomMid.y) * Math.min(1, (p.x / C.rightBottomEdge.x) ** 2)
+        const d = edge - p.y
+        const x = (p.x / C.rightBottomEdge.x) * cfHalf * 0.97
+        if (d <= rise) return ring(x, standH + lift_ + d, 3)
+        // Over the fold, then down the outside of the stand.
+        const k = Math.min(1, (d - rise) / 8)
+        return ring(x, standH + lift_ + rise - (d - rise) * k * 0.9, 3 + 7 * Math.sin((k * Math.PI) / 2))
+      },
+    })
+    const f = (sd: Side) => frontOn(sd)
+    seams.push({ a: { from: ['stand', 'leftBottomCf'], to: ['stand', 'nL'] }, b: { from: [f('L'), 'cfNeck'], to: [f('L'), 'hps'] } })
+    seams.push({ a: { from: ['stand', 'nL'], to: ['stand', 'nR'], via: ['stand', 'bottomMid'] }, b: { from: ['yoke', 'hps', 'L'], to: ['yoke', 'hps', 'R'], via: ['yoke', 'cbNeck'] } })
+    seams.push({ a: { from: ['stand', 'nR'], to: ['stand', 'rightBottomCf'] }, b: { from: [f('R'), 'hps'], to: [f('R'), 'cfNeck'] } })
+    seams.push({ a: { from: ['collar', 'leftBottomEdge'], to: ['collar', 'rightBottomEdge'], via: ['collar', 'bottomMid'] }, b: { from: ['stand', 'leftTopCf'], to: ['stand', 'rightTopCf'], via: ['stand', 'topMid'] } })
+  }
+  return { instances, seams }
+}
+
 type LayoutFn = (ctx: LayoutCtx) => Layout
 
 const LAYOUTS: Partial<Record<GarmentSpec['garment'], LayoutFn>> = {
   tshirt: tshirtLayout,
   trousers: trousersLayout,
   hoodie: hoodieLayout,
+  shirt: shirtLayout,
 }
 
 export { canDrape } from './support'
@@ -685,6 +874,7 @@ export function setupDrape(spec: GarmentSpec, size?: Size, spacing = 13): DrapeJ
   const bI: number[] = []
   const bJ: number[] = []
   const bR: number[] = []
+  const bK: number[] = []
   let offset = 0
   for (const inst of layout.instances) {
     const piece = sized.pieces.find((p) => p.id === inst.piece)!
@@ -725,7 +915,11 @@ export function setupDrape(spec: GarmentSpec, size?: Size, spacing = 13): DrapeJ
       if (opp.length === 2) {
         bI.push(opp[0] + offset)
         bJ.push(opp[1] + offset)
-        bR.push(d2(opp[0], opp[1]))
+        bK.push(inst.stiff ? 0.6 : fabric.bend)
+        if (inst.pressed) {
+          const [u, w] = [inst.place(P[opp[0]]), inst.place(P[opp[1]])]
+          bR.push(Math.hypot(u[0] - w[0], u[1] - w[1], u[2] - w[2]))
+        } else bR.push(d2(opp[0], opp[1]))
       }
     }
     meshes.push({ inst, mesh, offset, outward: true })
@@ -800,7 +994,7 @@ export function setupDrape(spec: GarmentSpec, size?: Size, spacing = 13): DrapeJ
     positions: Float64Array.from(pos),
     invMass: Float64Array.from(invMass),
     stretch: { i: Int32Array.from(sI), j: Int32Array.from(sJ), rest: Float64Array.from(sR) },
-    bend: { i: Int32Array.from(bI), j: Int32Array.from(bJ), rest: Float64Array.from(bR) },
+    bend: { i: Int32Array.from(bI), j: Int32Array.from(bJ), rest: Float64Array.from(bR), k: Float64Array.from(bK) },
     seams,
     grip: Float64Array.from(grip),
   }
