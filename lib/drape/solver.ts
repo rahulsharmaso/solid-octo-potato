@@ -28,6 +28,12 @@ export interface ClothSetup {
   pinned?: number[]
   /** Per-particle friction against the body, where it differs from the fabric's (a gripping waistband) */
   grip?: Float64Array
+  /**
+   * Pieces that lie over others, like a collar over the stand and the shirt. There is
+   * no general cloth-on-cloth collision, so each outer particle is kept further from
+   * the body than any inner particle close to it.
+   */
+  layers?: { outer: Int32Array; inner: Int32Array; gap: number }[]
 }
 
 export interface Fabric {
@@ -49,6 +55,8 @@ export class Cloth {
   n: number
   time = 0
   private seamRest: Float64Array
+  /** Stretch and bend lengths as the pieces are placed, eased to the cut lengths while sewing */
+  private placed = new WeakMap<Float64Array, Float64Array>()
   readonly setup: ClothSetup
   private g = [0, 0, 0]
 
@@ -67,6 +75,18 @@ export class Cloth {
     this.v = new Float64Array(this.n * 3)
     this.w = setup.invMass.slice()
     for (const p of setup.pinned ?? []) this.w[p] = 0
+    // A piece placed longer or shorter than it is cut would spring back all at once and
+    // throw the garment, the way a trouser front snaps down off the waist. Start every
+    // length where the piece is placed and ease it to the cut length while the seams close.
+    for (const c of [setup.stretch, setup.bend]) {
+      const L = new Float64Array(c.rest.length)
+      for (let e = 0; e < L.length; e++) {
+        const a = c.i[e] * 3
+        const b = c.j[e] * 3
+        L[e] = Math.hypot(this.x[a] - this.x[b], this.x[a + 1] - this.x[b + 1], this.x[a + 2] - this.x[b + 2])
+      }
+      this.placed.set(c.rest, L)
+    }
     this.seamRest = new Float64Array(setup.seams.length)
     setup.seams.forEach((s, k) => {
       const q = this.seamPoint(s)
@@ -86,8 +106,11 @@ export class Cloth {
     const w = this.w
     const I = c.i
     const J = c.j
-    const R = c.rest
+    const R0 = c.rest
+    const P = this.placed.get(R0)
+    const ease = P ? Math.max(0, 1 - this.time / this.sewTime) : 0
     for (let e = 0; e < I.length; e++) {
+      const Re = ease ? R0[e] + (P![e] - R0[e]) * ease : R0[e]
       const a = I[e] * 3
       const b = J[e] * 3
       const wa = w[I[e]]
@@ -99,7 +122,7 @@ export class Cloth {
       const dz = x[b + 2] - x[a + 2]
       const d = Math.sqrt(dx * dx + dy * dy + dz * dz)
       if (d < 1e-9) continue
-      const C = d - R[e]
+      const C = d - Re
       if (compressOnly && C > 0) continue
       const s = ((K ? K[e] : k0) * C) / (d * ws)
       x[a] += dx * s * wa
@@ -172,6 +195,59 @@ export class Cloth {
     }
   }
 
+  private layer(L: { outer: Int32Array; inner: Int32Array; gap: number }) {
+    const x = this.x
+    const g = this.g
+    const C = 14
+    const cells = new Map<string, number[]>()
+    const key = (a: number, b: number, c: number) => `${a},${b},${c}`
+    for (const q of L.inner) {
+      const o = q * 3
+      const k = key(Math.floor(x[o] / C), Math.floor(x[o + 1] / C), Math.floor(x[o + 2] / C))
+      const list = cells.get(k)
+      if (list) list.push(q)
+      else cells.set(k, [q])
+    }
+    const gq = [0, 0, 0]
+    for (const p of L.outer) {
+      if (!this.w[p]) continue
+      const o = p * 3
+      const cx = Math.floor(x[o] / C)
+      const cy = Math.floor(x[o + 1] / C)
+      const cz = Math.floor(x[o + 2] / C)
+      let need = -Infinity
+      let best = -1
+      for (let i = -1; i <= 1; i++)
+        for (let j = -1; j <= 1; j++)
+          for (let k = -1; k <= 1; k++) {
+            const list = cells.get(key(cx + i, cy + j, cz + k))
+            if (!list) continue
+            for (const q of list) {
+              const r = q * 3
+              if (Math.hypot(x[o] - x[r], x[o + 1] - x[r + 1], x[o + 2] - x[r + 2]) > C) continue
+              const dq = sample(this.body, x[r], x[r + 1], x[r + 2], gq)
+              if (dq > need) {
+                need = dq
+                best = q
+              }
+            }
+          }
+      if (best < 0) continue
+      const dp = sample(this.body, x[o], x[o + 1], x[o + 2], g)
+      const deficit = need + L.gap - dp
+      if (deficit <= 0) continue
+      // Mostly move the outer layer out; nudge the inner one in a little.
+      x[o] += g[0] * deficit * 0.7
+      x[o + 1] += g[1] * deficit * 0.7
+      x[o + 2] += g[2] * deficit * 0.7
+      const r = best * 3
+      sample(this.body, x[r], x[r + 1], x[r + 2], gq)
+      x[r] -= gq[0] * deficit * 0.3
+      x[r + 1] -= gq[1] * deficit * 0.3
+      x[r + 2] -= gq[2] * deficit * 0.3
+    }
+  }
+
   /** Advance one frame of `dt` seconds. */
   step(dt = 1 / 60, gravity = 9810, damping = 2) {
     const h = dt / this.substeps
@@ -180,11 +256,13 @@ export class Cloth {
     const keep = Math.max(0, 1 - damping * h)
     for (let s = 0; s < this.substeps; s++) {
       this.time += h
+      // Hold the pieces up while they are sewn together, as on a dress form, then let go.
+      const g = this.time < this.sewTime ? 0 : gravity
       for (let p = 0; p < this.n; p++) {
         if (!this.w[p]) continue
         const o = p * 3
         v[o] *= keep
-        v[o + 1] = (v[o + 1] - gravity * h) * keep
+        v[o + 1] = (v[o + 1] - g * h) * keep
         v[o + 2] *= keep
         this.prev[o] = x[o]
         this.prev[o + 1] = x[o + 1]
@@ -196,6 +274,7 @@ export class Cloth {
       this.sew(this.time / this.sewTime)
       this.distances(this.setup.stretch, this.fabric.stretch)
       this.distances(this.setup.bend, this.fabric.bend)
+      if (s % 2 === 1) for (const L of this.setup.layers ?? []) this.layer(L)
       this.collide()
       const inv = 1 / h
       for (let o = 0; o < this.n * 3; o++) v[o] = (x[o] - this.prev[o]) * inv

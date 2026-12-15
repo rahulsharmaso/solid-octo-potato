@@ -80,7 +80,7 @@ export interface BodyOptions {
  * Tape-measure girth of a horizontal section at height y: the convex hull of the
  * outline, since a tape bridges hollows (like the gap between the breasts).
  */
-function girthAt(dist: (p: V3) => number, y: number, zc: number): number {
+export function girthAt(dist: (p: V3) => number, y: number, zc: number): number {
   const pts: [number, number][] = []
   const N = 96
   for (let i = 0; i < N; i++) {

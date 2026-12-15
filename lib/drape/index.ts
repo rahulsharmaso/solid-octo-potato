@@ -4,7 +4,7 @@ import { draftSizeWithPoints, type Landmarks, type Piece } from '../engine/patte
 import type { GarmentSpec, Size } from '../spec/schema'
 import type { GarmentModel, Part } from '../three/model'
 import { bodyFor, buildGarmentModel } from '../three/model'
-import { bakeGrid, buildMannequin, type DistanceGrid, type Mannequin, sample, type V3 } from './body'
+import { bakeGrid, buildMannequin, girthAt, type DistanceGrid, type Mannequin, sample, type V3 } from './body'
 import { type FlatMesh, meshPiece } from './mesh'
 import { Cloth, type ClothSetup, type Fabric, type SeamLink } from './solver'
 
@@ -36,15 +36,26 @@ interface Instance {
   trim?: boolean
   /** Holds on the body like a waistband: sits a little snug and grips */
   grip?: boolean
+  /** How much shorter than cut a gripping band sits (0.96 when not given) */
+  snug?: number
+  /** Eased in across the cut (along x) by this factor at a point, like the top of a leg onto a waistband */
+  ease?: (p: Pt) => number
   /** Pressed into the shape it is placed in, like a collar's fold line */
   pressed?: boolean
   /** Interfaced: much stiffer against bending than the shell fabric */
   stiff?: boolean
+  /**
+   * Interfaced and pressed hard, like a shirt collar and stand: keeps the 3D shape it is
+   * placed in, both its lengths and its bends, and only moves with what it is sewn to.
+   */
+  rigid?: boolean
 }
 
 interface Layout {
   instances: Instance[]
   seams: SeamDef[]
+  /** Pieces that lie over others: outer instance names over inner ones */
+  layers?: { outer: string[]; inner: string[] }[]
 }
 
 export interface DrapeJob {
@@ -327,6 +338,15 @@ function trousersLayout({ m, pieces, fabric, len, path }: LayoutCtx): Layout {
   // at the first full row instead.
   const waistLine = [...path('front', 'styleWaistIn', 'slantTop'), ...path('back', 'slantOut', 'backDartRight'), ...path('back', 'backDartLeft', 'styleWaistIn')]
   const fullRow = Math.max(...waistLine.map((q) => q.y)) + 2
+  // The waist has to hold the trousers up at the height it is cut for. With the usual
+  // ease it is as long as the body is round all the way down past the hips, so it slides
+  // until the seat catches it and the front drops into a V. Size the band to the body
+  // where it sits, a little under, and ease the top of the legs onto it the way they are
+  // eased onto a real waistband, so the whole waist holds on the hip bones.
+  const bandY = waistLine.reduce((a, q) => a + Y(q.y), 0) / waistLine.length + 18
+  const waistLen = 2 * (len('front', 'styleWaistIn', 'slantTop') + len('back', 'slantOut', 'backDartRight') + len('back', 'backDartLeft', 'styleWaistIn'))
+  const waistSnug = Math.min(0.96, (0.98 * girthAt(m.dist, bandY, 0)) / waistLen)
+  const ease = (p: Pt) => 1 - (1 - waistSnug) * (1 - smooth(fullRow, fullRow + 60, p.y))
   const place = (back: boolean, s: 1 | -1) => (p: Pt): V3 => {
     const sf = spanAt(F, Math.max(p.y, fullRow))
     const sb = spanAt(B, Math.max(p.y, fullRow))
@@ -349,10 +369,10 @@ function trousersLayout({ m, pieces, fabric, len, path }: LayoutCtx): Layout {
   const fKeys = ['floorIn', 'kneeIn', 'fork', 'crotchSeamCurveStart', 'styleWaistIn', 'slantTop', 'slantCurveStart', 'slantCurveEnd', 'kneeOut', 'floorOut']
   const bKeys = ['floorIn', 'kneeIn', 'fork', 'crossSeamCurveStart', 'styleWaistIn', 'backDartLeft', 'pocketCenter', 'backDartRight', 'slantOut', 'slantCurveStart', 'slantCurveEnd', 'kneeOut', 'floorOut']
   const instances: Instance[] = [
-    { name: 'frontR', piece: 'front', place: place(false, 1), keys: fKeys },
-    { name: 'frontL', piece: 'front', place: place(false, -1), keys: fKeys },
-    { name: 'backR', piece: 'back', place: place(true, 1), keys: bKeys },
-    { name: 'backL', piece: 'back', place: place(true, -1), keys: bKeys },
+    { name: 'frontR', piece: 'front', place: place(false, 1), keys: fKeys, ease },
+    { name: 'frontL', piece: 'front', place: place(false, -1), keys: fKeys, ease },
+    { name: 'backR', piece: 'back', place: place(true, 1), keys: bKeys, ease },
+    { name: 'backL', piece: 'back', place: place(true, -1), keys: bKeys, ease },
   ]
   const seams: SeamDef[] = []
   for (const s of ['R', 'L']) {
@@ -411,6 +431,7 @@ function trousersLayout({ m, pieces, fabric, len, path }: LayoutCtx): Layout {
   instances.push({
     name: 'waistband',
     piece: 'waistband',
+    snug: waistSnug,
     outline: [named.t0, named.t1, named.cf1, named.cf0],
     named,
     keys: Object.keys(named),
@@ -763,8 +784,7 @@ function shirtLayout({ m, pieces, fabric, len, path, points }: LayoutCtx): Layou
       keys: ['leftBottomCf', 'rightBottomCf', 'bottomMid', 'leftTopCf', 'rightTopCf', 'topMid', 'nL', 'nR'],
       named: standNamed,
       spacing: 6,
-      pressed: true,
-      stiff: true,
+      rigid: true,
       grip: true,
       place: (p) => ring(p.x, standBottom(Math.abs(p.x)) - p.y + 6, 2),
     })
@@ -776,16 +796,20 @@ function shirtLayout({ m, pieces, fabric, len, path, points }: LayoutCtx): Layou
       piece: 'collar',
       keys: ['leftBottomEdge', 'rightBottomEdge', 'bottomMid', 'leftTopEdge', 'rightTopEdge', 'topMid'],
       spacing: 6,
-      pressed: true,
-      stiff: true,
+      rigid: true,
       place: (p) => {
         const edge = C.bottomMid.y + (C.rightBottomEdge.y - C.bottomMid.y) * Math.min(1, (p.x / C.rightBottomEdge.x) ** 2)
         const d = edge - p.y
         const x = (p.x / C.rightBottomEdge.x) * cfHalf * 0.97
         if (d <= rise) return ring(x, standH + lift_ + d, 3)
-        // Over the fold, then down the outside of the stand.
-        const k = Math.min(1, (d - rise) / 8)
-        return ring(x, standH + lift_ + rise - (d - rise) * k * 0.9, 3 + 7 * Math.sin((k * Math.PI) / 2))
+        // Over the fold, then the fall: it lies close over the stand at the back and
+        // opens out towards the front, where the points spread apart over the chest.
+        const f = d - rise
+        const k = Math.min(1, f / 8)
+        const front = (1 - Math.cos((x / cfHalf) * Math.PI)) / 2
+        const spread = 1 - 0.18 * front * front * Math.min(1, f / 40)
+        const out = 3 + 7 * Math.sin((k * Math.PI) / 2) + Math.max(0, f - 8) * (0.2 + 0.75 * front * front)
+        return ring(x * spread, standH + lift_ + rise - f * k * 0.92, out)
       },
     })
     const f = (sd: Side) => frontOn(sd)
@@ -793,6 +817,8 @@ function shirtLayout({ m, pieces, fabric, len, path, points }: LayoutCtx): Layou
     seams.push({ a: { from: ['stand', 'nL'], to: ['stand', 'nR'], via: ['stand', 'bottomMid'] }, b: { from: ['yoke', 'hps', 'L'], to: ['yoke', 'hps', 'R'], via: ['yoke', 'cbNeck'] } })
     seams.push({ a: { from: ['stand', 'nR'], to: ['stand', 'rightBottomCf'] }, b: { from: [f('R'), 'hps'], to: [f('R'), 'cfNeck'] } })
     seams.push({ a: { from: ['collar', 'leftBottomEdge'], to: ['collar', 'rightBottomEdge'], via: ['collar', 'bottomMid'] }, b: { from: ['stand', 'leftTopCf'], to: ['stand', 'rightTopCf'], via: ['stand', 'topMid'] } })
+    // The collar's fall lies over the stand and the shirt, never under them.
+    return { instances, seams, layers: [{ outer: ['collar'], inner: ['stand', 'frontL', 'frontR', 'yoke'] }] }
   }
   return { instances, seams }
 }
@@ -862,6 +888,42 @@ function snapToOutline(poly: Pt[], named: Record<string, Pt>, keys: string[]): R
     out[k] = bd > 0.5 ? best : q
   }
   return out
+}
+
+/**
+ * Particle sets for the layer rule. Seam points are left out, since a seam holds its
+ * two sides together on purpose, and inner points that start far from every outer one
+ * are dropped so each check stays cheap.
+ */
+function layerSets(
+  layers: { outer: string[]; inner: string[] }[],
+  meshes: { inst: Instance; mesh: FlatMesh; offset: number }[],
+  seams: SeamLink[],
+  pos: number[],
+): { outer: Int32Array; inner: Int32Array; gap: number }[] {
+  const sewn = new Set<number>()
+  for (const s of seams) {
+    sewn.add(s.a)
+    sewn.add(s.b0)
+    sewn.add(s.b1)
+  }
+  const ids = (names: string[]) => {
+    const out: number[] = []
+    for (const m of meshes) if (names.includes(m.inst.name)) for (let i = 0; i < m.mesh.pts.length; i++) if (!sewn.has(m.offset + i)) out.push(m.offset + i)
+    return out
+  }
+  return layers.map((L) => {
+    const outer = ids(L.outer)
+    const lo = [Infinity, Infinity, Infinity]
+    const hi = [-Infinity, -Infinity, -Infinity]
+    for (const p of outer)
+      for (let k = 0; k < 3; k++) {
+        lo[k] = Math.min(lo[k], pos[p * 3 + k])
+        hi[k] = Math.max(hi[k], pos[p * 3 + k])
+      }
+    const near = (q: number) => [0, 1, 2].every((k) => pos[q * 3 + k] > lo[k] - 80 && pos[q * 3 + k] < hi[k] + 80)
+    return { outer: Int32Array.from(outer), inner: Int32Array.from(ids(L.inner).filter(near)), gap: 3 }
+  })
 }
 
 export function setupDrape(spec: GarmentSpec, size?: Size, spacing = 13): DrapeJob {
@@ -936,7 +998,7 @@ export function setupDrape(spec: GarmentSpec, size?: Size, spacing = 13): DrapeJ
     for (const p of mesh.pts) {
       pos.push(...inst.place(p))
       invMass.push(1)
-      grip.push(inst.grip ? 0.95 : fabric.friction)
+      grip.push(inst.grip ? 1 : fabric.friction)
     }
     const edges = new Map<string, number[]>()
     for (let t = 0; t < mesh.tris.length; t += 3) {
@@ -953,25 +1015,30 @@ export function setupDrape(spec: GarmentSpec, size?: Size, spacing = 13): DrapeJ
     }
     const P = mesh.pts
     // A gripping band is cut a touch short so it sits snug.
-    const snug = inst.grip ? 0.96 : 1
-    const d2 = (a: number, b: number) => Math.hypot(P[a].x - P[b].x, P[a].y - P[b].y) * snug
+    const snug = inst.grip ? inst.snug ?? 0.96 : 1
+    const ease = inst.ease
+    const d2 = ease
+      ? (a: number, b: number) => Math.hypot((P[a].x - P[b].x) * (ease(P[a]) + ease(P[b])) / 2, P[a].y - P[b].y) * snug
+      : (a: number, b: number) => Math.hypot(P[a].x - P[b].x, P[a].y - P[b].y) * snug
+    const d3 = (a: number, b: number) => {
+      const [u, w] = [inst.place(P[a]), inst.place(P[b])]
+      return Math.hypot(u[0] - w[0], u[1] - w[1], u[2] - w[2])
+    }
     for (const [k, opp] of edges) {
       const [a, b] = k.split(',').map(Number)
       // A band carries the whole garment's weight: solve its edges more than once a pass
       // so it stays near its cut length, the way interfacing keeps a waistband from giving.
-      for (let rep = 1; rep > 0; rep--) {
+      for (let rep = inst.grip ? 3 : 1; rep > 0; rep--) {
         sI.push(a + offset)
         sJ.push(b + offset)
-        sR.push(d2(a, b))
+        sR.push(inst.rigid ? d3(a, b) : d2(a, b))
       }
       if (opp.length === 2) {
         bI.push(opp[0] + offset)
         bJ.push(opp[1] + offset)
-        bK.push(inst.stiff ? 0.6 : fabric.bend)
-        if (inst.pressed) {
-          const [u, w] = [inst.place(P[opp[0]]), inst.place(P[opp[1]])]
-          bR.push(Math.hypot(u[0] - w[0], u[1] - w[1], u[2] - w[2]))
-        } else bR.push(d2(opp[0], opp[1]))
+        bK.push(inst.rigid ? 1 : inst.stiff ? 0.6 : fabric.bend)
+        if (inst.pressed || inst.rigid) bR.push(d3(opp[0], opp[1]))
+        else bR.push(d2(opp[0], opp[1]))
       }
     }
     meshes.push({ inst, mesh, offset, outward: true })
@@ -1049,6 +1116,7 @@ export function setupDrape(spec: GarmentSpec, size?: Size, spacing = 13): DrapeJ
     bend: { i: Int32Array.from(bI), j: Int32Array.from(bJ), rest: Float64Array.from(bR), k: Float64Array.from(bK) },
     seams,
     grip: Float64Array.from(grip),
+    layers: layerSets(layout.layers ?? [], meshes, seams, pos),
   }
   const cloth = new Cloth(setup, grid, fabric)
 
