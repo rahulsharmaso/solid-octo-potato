@@ -7,6 +7,8 @@ Not legal advice. Flags are for a lawyer to confirm before launch.
 | FreeSewing (@freesewing/*: Hugo, Teagan, Simon, Charlie, Titan, core and plugins) | Pattern engines, linked in | MIT | Low. Keep the notice. |
 | clipper-lib | Seam allowance offset | Boost Software License 1.0 | Low |
 | pdf-lib | PDF export | MIT | Low |
+| three.js | 3D view in the studio | MIT | Low |
+| vercel-nedo / nedo-web-sim | Design reference only, no code or weights used | Code Apache-2.0; trained cloth weights non-commercial research only | **Do not ship the weights.** Using them in a paid product would break their license. |
 | Next.js, React | Web app | MIT | Low |
 | zod | Schema | MIT | Low |
 | @anthropic-ai/sdk | LLM calls | MIT | Low. API use is under Anthropic's commercial terms. |

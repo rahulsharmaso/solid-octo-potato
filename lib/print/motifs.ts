@@ -108,6 +108,29 @@ export function printDefs(art: Artwork, id: string): string {
   return `<pattern id="${id}" patternUnits="userSpaceOnUse" width="${n(t.w)}" height="${n(t.h)}" patternTransform="rotate(${n(rot)})">${t.body}</pattern>`
 }
 
+/**
+ * One repeat of a print as a standalone SVG, unrotated, in millimetres.
+ * The 3D viewer turns it into a texture and applies the angle itself.
+ */
+export function printTile(art: Artwork): { w: number; h: number; svg: string } {
+  const s = Math.max(10, Math.min(400, art.scaleMm))
+  const doc = (w: number, h: number, body: string, defs = '') =>
+    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="${Math.round((512 * h) / w)}" viewBox="0 0 ${n(w)} ${n(h)}" preserveAspectRatio="none"><defs>${defs}</defs>${body}</svg>`
+  if (art.source === 'upload' && art.imageDataUrl && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(art.imageDataUrl)) {
+    return { w: s, h: s, svg: doc(s, s, `<image href="${art.imageDataUrl}" width="${n(s)}" height="${n(s)}" preserveAspectRatio="xMidYMid slice"/>`) }
+  }
+  const c = colours(art)
+  if (art.motif === 'gradient') {
+    const h = s * 4
+    const stops = c.slice(0, Math.max(2, art.palette.length))
+    const all = [...stops, ...stops.slice(0, -1).reverse()]
+    const grad = `<linearGradient id="g" x1="0" y1="0" x2="0" y2="1">${all.map((col, i) => `<stop offset="${n(i / (all.length - 1))}" stop-color="${col}"/>`).join('')}</linearGradient>`
+    return { w: s, h, svg: doc(s, h, `<rect width="${n(s)}" height="${n(h)}" fill="url(#g)"/>`, grad) }
+  }
+  const t = tile(art.motif, s, c)
+  return { w: t.w, h: t.h, svg: doc(t.w, t.h, t.body) }
+}
+
 /** Artwork for a placement print, drawn into a box (mm) on a piece. */
 export function placementArt(art: Artwork, id: string, x: number, y: number, w: number, h: number): string {
   if (art.source === 'upload' && art.imageDataUrl && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(art.imageDataUrl))

@@ -1,0 +1,443 @@
+'use client'
+
+import { useEffect, useMemo, useRef, useState } from 'react'
+import * as THREE from 'three'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { DecalGeometry } from 'three/examples/jsm/geometries/DecalGeometry.js'
+import { colourHex, renderMockup, shade } from '@/lib/mockup'
+import { printTile } from '@/lib/print/motifs'
+import type { GarmentSpec } from '@/lib/spec/schema'
+import { buildGarmentModel, type Decal, type GarmentModel } from '@/lib/three/model'
+import { Svg } from './ui'
+
+export type ViewCommand = { kind: 'front' | 'side' | 'back' | 'reset'; n: number }
+
+interface Props {
+  spec: GarmentSpec
+  turntable: boolean
+  command: ViewCommand
+  onUserTurn?: () => void
+}
+
+const AZIMUTH = { front: 0, side: Math.PI / 2, back: Math.PI, reset: 0.45 }
+
+function webglOk(): boolean {
+  try {
+    const c = document.createElement('canvas')
+    return !!(c.getContext('webgl2') || c.getContext('webgl'))
+  } catch {
+    return false
+  }
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((res, rej) => {
+    const i = new Image()
+    i.decoding = 'async'
+    i.onload = () => res(i)
+    i.onerror = () => rej(new Error('image'))
+    i.src = src
+  })
+}
+
+const svgUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+
+/** One print repeat drawn into a canvas, ready to tile as a texture. */
+async function tileCanvas(spec: GarmentSpec): Promise<{ canvas: HTMLCanvasElement; w: number; h: number }> {
+  const t = printTile(spec.artwork)
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = Math.max(64, Math.min(2048, Math.round((512 * t.h) / t.w)))
+  const ctx = canvas.getContext('2d')!
+  const art = spec.artwork
+  if (art.source === 'upload' && art.imageDataUrl) {
+    // Draw the upload directly: an <image> inside an SVG is slower and less reliable.
+    const img = await loadImage(art.imageDataUrl)
+    const k = Math.max(canvas.width / img.width, canvas.height / img.height)
+    ctx.drawImage(img, (canvas.width - img.width * k) / 2, (canvas.height - img.height * k) / 2, img.width * k, img.height * k)
+  } else {
+    ctx.drawImage(await loadImage(svgUrl(t.svg)), 0, 0, canvas.width, canvas.height)
+  }
+  return { canvas, w: t.w, h: t.h }
+}
+
+const PX_PER_MM = 4
+
+/** Placement artwork or stitch lines for one decal, drawn at 4 px per mm. */
+async function decalCanvas(d: Decal, spec: GarmentSpec, stitch: string): Promise<HTMLCanvasElement | null> {
+  const scale = Math.min(PX_PER_MM, 1024 / Math.max(d.w, d.h))
+  const c = document.createElement('canvas')
+  c.width = Math.max(8, Math.round(d.w * scale))
+  c.height = Math.max(8, Math.round(d.h * scale))
+  const ctx = c.getContext('2d')!
+  ctx.scale(scale, scale)
+  if (d.kind === 'stitch') {
+    ctx.strokeStyle = stitch
+    ctx.fillStyle = stitch
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    for (const s of d.strokes ?? []) {
+      ctx.beginPath()
+      s.pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+      if (s.closed) ctx.closePath()
+      if (s.fill) {
+        ctx.fill()
+        continue
+      }
+      ctx.lineWidth = s.width ?? 1.1
+      ctx.setLineDash(s.dashed ? [3.2, 2.2] : [])
+      ctx.stroke()
+    }
+    return c
+  }
+  const art = spec.artwork
+  if (art.source === 'upload' && art.imageDataUrl) {
+    const img = await loadImage(art.imageDataUrl)
+    const k = Math.min(d.w / img.width, d.h / img.height)
+    ctx.drawImage(img, (d.w - img.width * k) / 2, (d.h - img.height * k) / 2, img.width * k, img.height * k)
+    return c
+  }
+  if (art.source === 'motif') {
+    const { canvas, w, h } = await tileCanvas(spec)
+    const pattern = ctx.createPattern(canvas, 'repeat')
+    if (!pattern) return null
+    pattern.setTransform(new DOMMatrix().rotateSelf(art.angleDeg).scaleSelf(w / canvas.width, h / canvas.height))
+    ctx.fillStyle = pattern
+    const r = Math.min(d.w, d.h) * 0.08
+    ctx.beginPath()
+    if (ctx.roundRect) ctx.roundRect(0, 0, d.w, d.h, r)
+    else ctx.rect(0, 0, d.w, d.h)
+    ctx.fill()
+    return c
+  }
+  ctx.strokeStyle = 'rgba(160,160,160,0.9)'
+  ctx.setLineDash([6, 4])
+  ctx.lineWidth = 1.2
+  ctx.strokeRect(1, 1, d.w - 2, d.h - 2)
+  return c
+}
+
+function isDark(hex: string): boolean {
+  const v = Number.parseInt(hex.slice(1), 16)
+  return 0.2126 * ((v >> 16) & 255) + 0.7152 * ((v >> 8) & 255) + 0.0722 * (v & 255) < 110
+}
+
+function disposeGroup(g: THREE.Object3D) {
+  g.traverse((o) => {
+    const m = o as THREE.Mesh
+    if (!m.isMesh) return
+    m.geometry.dispose()
+    const mats = Array.isArray(m.material) ? m.material : [m.material]
+    for (const mat of mats) {
+      for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose()
+      mat.dispose()
+    }
+  })
+}
+
+interface Stage {
+  renderer: THREE.WebGLRenderer
+  scene: THREE.Scene
+  camera: THREE.PerspectiveCamera
+  controls: OrbitControls
+  garment: THREE.Group
+  ground: THREE.Mesh
+  sun: THREE.DirectionalLight
+  goal: number | null
+  radius: number
+}
+
+export default function Viewer3D(props: Props) {
+  const host = useRef<HTMLDivElement>(null)
+  const stage = useRef<Stage | null>(null)
+  const [supported, setSupported] = useState(true)
+  const onUserTurn = useRef(props.onUserTurn)
+  onUserTurn.current = props.onUserTurn
+
+  // Scene, camera, lights and the render loop. Built once.
+  useEffect(() => {
+    const el = host.current
+    if (!el) return
+    if (!webglOk()) {
+      setSupported(false)
+      return
+    }
+    let renderer: THREE.WebGLRenderer
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' })
+    } catch {
+      setSupported(false)
+      return
+    }
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1))
+    renderer.outputColorSpace = THREE.SRGBColorSpace
+    renderer.toneMapping = THREE.ACESFilmicToneMapping
+    renderer.toneMappingExposure = 1.05
+    renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    el.appendChild(renderer.domElement)
+
+    const scene = new THREE.Scene()
+    const pmrem = new THREE.PMREMGenerator(renderer)
+    const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    scene.environment = env
+    pmrem.dispose()
+
+    const camera = new THREE.PerspectiveCamera(28, 1, 10, 30000)
+    const controls = new OrbitControls(camera, renderer.domElement)
+    controls.enableDamping = true
+    controls.dampingFactor = 0.08
+    controls.enablePan = false
+    controls.rotateSpeed = 0.7
+    controls.minPolarAngle = Math.PI * 0.18
+    controls.maxPolarAngle = Math.PI * 0.62
+    controls.autoRotateSpeed = 1.6
+
+    const sun = new THREE.DirectionalLight(0xffffff, 1.6)
+    sun.castShadow = true
+    sun.shadow.mapSize.set(2048, 2048)
+    sun.shadow.radius = 6
+    sun.shadow.bias = -0.0004
+    scene.add(sun, sun.target)
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x303030, 0.35))
+
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.ShadowMaterial({ opacity: 0.32 }))
+    ground.rotation.x = -Math.PI / 2
+    ground.receiveShadow = true
+    scene.add(ground)
+
+    const garment = new THREE.Group()
+    scene.add(garment)
+
+    const s: Stage = { renderer, scene, camera, controls, garment, ground, sun, goal: null, radius: 2500 }
+    stage.current = s
+
+    controls.addEventListener('start', () => {
+      s.goal = null
+      onUserTurn.current?.()
+    })
+
+    const resize = () => {
+      const w = el.clientWidth || 1
+      const h = el.clientHeight || 1
+      renderer.setSize(w, h, false)
+      camera.aspect = w / h
+      camera.updateProjectionMatrix()
+    }
+    const ro = new ResizeObserver(resize)
+    ro.observe(el)
+    resize()
+
+    const offset = new THREE.Vector3()
+    const sph = new THREE.Spherical()
+    renderer.setAnimationLoop(() => {
+      if (s.goal !== null) {
+        // Ease toward a preset view along the shortest way round.
+        offset.copy(camera.position).sub(controls.target)
+        sph.setFromVector3(offset)
+        let d = s.goal - sph.theta
+        d = Math.atan2(Math.sin(d), Math.cos(d))
+        const dp = Math.PI * 0.46 - sph.phi
+        const dr = s.radius - sph.radius
+        if (Math.abs(d) < 0.002 && Math.abs(dp) < 0.002 && Math.abs(dr) < 1) s.goal = null
+        sph.theta += d * 0.14
+        sph.phi += dp * 0.14
+        sph.radius += dr * 0.14
+        offset.setFromSpherical(sph)
+        camera.position.copy(controls.target).add(offset)
+      }
+      controls.update()
+      renderer.render(scene, camera)
+    })
+
+    return () => {
+      renderer.setAnimationLoop(null)
+      ro.disconnect()
+      controls.dispose()
+      disposeGroup(scene)
+      env.dispose()
+      renderer.dispose()
+      renderer.domElement.remove()
+      stage.current = null
+    }
+  }, [])
+
+  // Only rebuild for changes that show on the garment, not for the name, quantities or notes.
+  const sp = props.spec
+  const img = sp.artwork.imageDataUrl
+  const looks = JSON.stringify([sp.garment, sp.sizeProfile, sp.fit, sp.length, sp.sleeve, sp.details, sp.shellFabricId, sp.print.method, { ...sp.artwork, imageDataUrl: img ? `${img.length}:${img.slice(-48)}` : '' }, sp.colors[0], sp.adjust, sp.sizeChartOverrides])
+  const specRef = useRef(sp)
+  specRef.current = sp
+  // `looks` stands in for the spec here, on purpose.
+  const visual = useMemo(() => specRef.current, [looks])
+  const model = useMemo<GarmentModel | null>(() => {
+    try {
+      return buildGarmentModel(visual)
+    } catch {
+      return null
+    }
+  }, [visual])
+
+  // Rebuild the garment when the design changes.
+  const framed = useRef('')
+  useEffect(() => {
+    const s = stage.current
+    if (!s || !model) return
+    let cancelled = false
+    const spec = visual
+    const base = colourHex(spec.colors[0])
+    const allOver = spec.print.method === 'sublimation-all-over' && spec.artwork.source !== 'none'
+    const trimHex = allOver ? colourHex(spec.artwork.palette[0], base) : shade(base, isDark(base) ? 0.06 : -0.08)
+    const stitch = isDark(base) ? shade(base, 0.32) : shade(base, -0.38)
+    const fleece = /fleece|terry/.test(spec.shellFabricId)
+    const twill = /twill|denim/.test(spec.shellFabricId)
+
+    const cloth = (hex: string) =>
+      new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(hex),
+        roughness: twill ? 0.78 : 0.9,
+        sheen: fleece ? 0.9 : 0.5,
+        sheenRoughness: fleece ? 0.85 : 0.6,
+        sheenColor: new THREE.Color(0xffffff).multiplyScalar(fleece ? 0.35 : 0.2),
+        side: THREE.DoubleSide,
+      })
+    const shell = cloth(allOver ? colourHex(spec.artwork.palette[0], base) : base)
+    const trim = cloth(trimHex)
+    const hardware = new THREE.MeshStandardMaterial({ color: 0xd9d9d9, metalness: 0.6, roughness: 0.35 })
+
+    const next = new THREE.Group()
+    const byName = new Map<string, THREE.Mesh>()
+    for (const p of model.parts) {
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', new THREE.Float32BufferAttribute(p.positions, 3))
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(p.uvs, 2))
+      g.setIndex(p.indices)
+      g.computeVertexNormals()
+      const mesh = new THREE.Mesh(g, p.material === 'hardware' ? hardware : p.material === 'trim' ? trim : shell)
+      mesh.name = p.name
+      mesh.castShadow = true
+      mesh.receiveShadow = true
+      next.add(mesh)
+      byName.set(p.name, mesh)
+    }
+    next.updateMatrixWorld(true)
+
+    const old = s.garment
+    s.scene.remove(old)
+    disposeGroup(old)
+    s.scene.add(next)
+    s.garment = next
+
+    // Frame the garment once per garment type, so edits don't move the camera.
+    const [x0, y0, z0] = model.min
+    const [x1, y1, z1] = model.max
+    const centre = new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+    const height = y1 - y0
+    const span = Math.max(height, (x1 - x0) * 0.9)
+    s.radius = (span / 2 / Math.tan(THREE.MathUtils.degToRad(s.camera.fov / 2))) * 1.32
+    s.controls.minDistance = s.radius * 0.45
+    s.controls.maxDistance = s.radius * 2.2
+    s.ground.position.set(centre.x, y0 - 4, centre.z)
+    s.ground.scale.setScalar(Math.max(x1 - x0, z1 - z0) * 1.6)
+    s.sun.position.set(centre.x + span * 0.6, y1 + span * 1.1, centre.z + span * 0.9)
+    s.sun.target.position.copy(centre)
+    const cam = s.sun.shadow.camera
+    cam.left = cam.bottom = -span
+    cam.right = cam.top = span
+    cam.near = 10
+    cam.far = span * 4
+    cam.updateProjectionMatrix()
+    if (framed.current !== spec.garment) {
+      framed.current = spec.garment
+      s.controls.target.copy(centre)
+      const sph = new THREE.Spherical(s.radius, Math.PI * 0.46, AZIMUTH.reset)
+      s.camera.position.copy(centre).add(new THREE.Vector3().setFromSpherical(sph))
+      s.goal = null
+    } else {
+      s.controls.target.lerp(centre, 1)
+    }
+
+    // Repeat print as a texture in fabric millimetres, at its true scale.
+    if (allOver) {
+      tileCanvas(spec)
+        .then(({ canvas, w, h }) => {
+          if (cancelled) return
+          const tex = new THREE.CanvasTexture(canvas)
+          tex.colorSpace = THREE.SRGBColorSpace
+          tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+          tex.repeat.set(1 / w, 1 / h)
+          tex.rotation = THREE.MathUtils.degToRad(-spec.artwork.angleDeg)
+          tex.anisotropy = s.renderer.capabilities.getMaxAnisotropy()
+          shell.map = tex
+          shell.color.set(0xffffff)
+          shell.needsUpdate = true
+        })
+        .catch(() => {})
+    }
+
+    // Placement prints and stitch lines, projected onto the surface.
+    const ray = new THREE.Raycaster()
+    for (const d of model.decals) {
+      const targets = d.targets.map((t) => byName.get(t)).filter((m): m is THREE.Mesh => !!m)
+      if (!targets.length) continue
+      const front = d.side === 'front'
+      ray.set(new THREE.Vector3(d.x, d.y, front ? 5000 : -5000), new THREE.Vector3(0, 0, front ? -1 : 1))
+      const hit = ray.intersectObjects(targets, false)[0]
+      if (!hit) continue
+      decalCanvas(d, spec, stitch)
+        .then((canvas) => {
+          if (cancelled || !canvas) return
+          const tex = new THREE.CanvasTexture(canvas)
+          tex.colorSpace = THREE.SRGBColorSpace
+          tex.anisotropy = s.renderer.capabilities.getMaxAnisotropy()
+          const mat = new THREE.MeshStandardMaterial({
+            map: tex,
+            transparent: true,
+            depthWrite: false,
+            polygonOffset: true,
+            polygonOffsetFactor: -4,
+            roughness: d.kind === 'art' ? 0.7 : 0.9,
+            side: THREE.FrontSide,
+          })
+          const pos = hit.point.clone()
+          const rot = new THREE.Euler(0, front ? 0 : Math.PI, 0)
+          const size = new THREE.Vector3(d.w, d.h, 150)
+          for (const m of targets) {
+            const g = new DecalGeometry(m, pos, rot, size)
+            if (!g.getAttribute('position')?.count) {
+              g.dispose()
+              continue
+            }
+            const dm = new THREE.Mesh(g, mat)
+            dm.renderOrder = 2
+            next.add(dm)
+          }
+        })
+        .catch(() => {})
+    }
+
+    return () => {
+      cancelled = true
+    }
+  }, [model, visual])
+
+  useEffect(() => {
+    const s = stage.current
+    if (s) s.controls.autoRotate = props.turntable
+  }, [props.turntable])
+
+  useEffect(() => {
+    const s = stage.current
+    if (!s || !props.command.n) return
+    s.goal = AZIMUTH[props.command.kind]
+  }, [props.command])
+
+  const fallback = useMemo(() => (supported ? '' : renderMockup(props.spec, { side: 'front', idPrefix: 'fallback' })), [supported, props.spec])
+
+  return (
+    <div ref={host} className="viewer">
+      {supported ? null : <Svg className="viewer-fallback" markup={fallback} label={`${props.spec.styleName}, front view`} />}
+    </div>
+  )
+}

@@ -1,21 +1,39 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { PatternPreview } from '@/lib/service'
 import type { GarmentSpec } from '@/lib/spec/schema'
 
 const FILES = [
-  { format: 'techpack', label: 'Tech pack', note: 'PDF for the factory: flats, materials, measurements, cut list, construction' },
-  { format: 'pdf', label: 'Pattern PDF', note: 'All sizes at true scale' },
-  { format: 'dxf', label: 'DXF', note: 'For CAD and marker software, all sizes' },
-  { format: 'svg', label: 'Pattern SVG', note: 'One size at true scale' },
-  { format: 'print', label: 'Print file', note: 'Artwork placed on each printed piece' },
-  { format: 'json', label: 'Spec', note: 'Every setting, as JSON' },
+  { format: 'techpack', label: 'Tech pack', ext: 'PDF' },
+  { format: 'pdf', label: 'Pattern, all sizes', ext: 'PDF' },
+  { format: 'dxf', label: 'Pattern for CAD', ext: 'DXF' },
+  { format: 'svg', label: 'Pattern, one size', ext: 'SVG' },
+  { format: 'print', label: 'Print file', ext: 'SVG' },
+  { format: 'json', label: 'Spec', ext: 'JSON' },
 ] as const
 
-export function FilesView({ spec, preview, onToast }: { spec: GarmentSpec; preview: PatternPreview | null; onToast: (s: string) => void }) {
+export function ExportMenu({ spec, preview, onToast }: { spec: GarmentSpec; preview: PatternPreview | null; onToast: (s: string) => void }) {
+  const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState('')
+  const wrap = useRef<HTMLDivElement>(null)
   const middle = spec.sizes[Math.floor(spec.sizes.length / 2)]
+  const issues = preview?.issues ?? []
+  const hasError = issues.some((i) => i.level === 'error')
+
+  useEffect(() => {
+    if (!open) return
+    const close = (e: PointerEvent) => {
+      if (!wrap.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('keydown', esc)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('keydown', esc)
+    }
+  }, [open])
 
   async function download(format: (typeof FILES)[number]['format']) {
     setBusy(format)
@@ -44,73 +62,67 @@ export function FilesView({ spec, preview, onToast }: { spec: GarmentSpec; previ
     }
   }
 
-  const pom = preview?.pom ?? []
-  const issues = preview?.issues ?? []
-  const blocked = !preview?.ok
-
   return (
-    <main className="files">
-      <section aria-labelledby="dl-title">
-        <h2 id="dl-title">Downloads</h2>
-        <ul className="file-list">
+    <div className="menu-wrap" ref={wrap}>
+      <button type="button" className="solid" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((o) => !o)}>
+        Export
+        {issues.length ? <span className={`dot${hasError ? ' error' : ''}`} aria-label={`${issues.length} issue${issues.length > 1 ? 's' : ''}`} /> : null}
+      </button>
+      {open ? (
+        <div className="menu" role="menu">
+          {issues.length ? (
+            <ul className="check-list">
+              {issues.map((i) => (
+                <li key={i.code + i.message} className={i.level}>
+                  {i.message}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {FILES.filter((f) => f.format !== 'print' || spec.print.method !== 'none').map((f) => (
-            <li key={f.format}>
-              <button type="button" disabled={blocked || busy === f.format} onClick={() => download(f.format)}>
-                <span className="file-name">{busy === f.format ? 'Preparing…' : f.label}</span>
-                <span className="file-note">{f.format === 'svg' || f.format === 'print' ? `${f.note}, size ${middle}` : f.note}</span>
-                <span className="file-ext" aria-hidden="true">{f.format === 'techpack' ? 'PDF' : f.format.toUpperCase()}</span>
-              </button>
-            </li>
+            <button key={f.format} type="button" role="menuitem" disabled={!preview?.ok || !!busy} onClick={() => download(f.format)}>
+              <span>{busy === f.format ? 'Preparing…' : f.label}</span>
+              <span className="ext">{f.format === 'svg' || f.format === 'print' ? `${middle} · ${f.ext}` : f.ext}</span>
+            </button>
           ))}
-        </ul>
-      </section>
-
-      <section aria-labelledby="chk-title">
-        <h2 id="chk-title">Checks</h2>
-        {!preview ? <p className="dim">Waiting for the pattern.</p> : null}
-        {preview && !issues.length ? <p className="dim">No problems found.</p> : null}
-        <ul className="check-list">
-          {issues.map((i) => (
-            <li key={i.code + i.message} className={i.level}>
-              {i.message}
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      {pom.length ? (
-        <section aria-labelledby="pom-title" className="wide">
-          <h2 id="pom-title">Finished measurements, cm</h2>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Point</th>
-                  {Object.keys(pom[0].valuesMm).map((z) => (
-                    <th key={z} scope="col">
-                      {z}
-                    </th>
-                  ))}
-                  <th scope="col">Tolerance</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pom.map((p) => (
-                  <tr key={p.code}>
-                    <th scope="row" title={p.method}>
-                      {p.name}
-                    </th>
-                    {Object.values(p.valuesMm).map((v, i) => (
-                      <td key={i}>{(v / 10).toFixed(1)}</td>
-                    ))}
-                    <td>±{(p.toleranceMm / 10).toFixed(1)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        </div>
       ) : null}
-    </main>
+    </div>
+  )
+}
+
+export function Measurements({ preview }: { preview: PatternPreview | null }) {
+  const pom = preview?.pom ?? []
+  if (!pom.length) return null
+  return (
+    <div className="table-wrap measure">
+      <table>
+        <caption className="sr-only">Finished garment measurements in cm</caption>
+        <thead>
+          <tr>
+            <th scope="col">Finished, cm</th>
+            {Object.keys(pom[0].valuesMm).map((z) => (
+              <th key={z} scope="col">
+                {z}
+              </th>
+            ))}
+            <th scope="col">±</th>
+          </tr>
+        </thead>
+        <tbody>
+          {pom.map((p) => (
+            <tr key={p.code}>
+              <th scope="row" title={p.method}>
+                {p.name}
+              </th>
+              {Object.values(p.valuesMm).map((v, i) => (
+                <td key={i}>{(v / 10).toFixed(1)}</td>
+              ))}
+              <td>{(p.toleranceMm / 10).toFixed(1)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }

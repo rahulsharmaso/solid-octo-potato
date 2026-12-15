@@ -24,7 +24,7 @@ download
 
 Everything runs in Node inside Vercel functions. No database yet: the spec lives in the browser and is sent with each request.
 
-The browser draws the mockup and print swatches itself (`lib/mockup.ts`, `lib/print/motifs.ts`), so those update instantly. Pattern drafting runs on the server and is called about 350 ms after the last change. The studio code in `app/studio/` imports only browser-safe modules (schema, controls, measurements, mockup, motifs), never the engines or costing.
+The browser draws the 3D view (`lib/three/model.ts` for the shapes, `app/studio/Viewer3D.tsx` with three.js for rendering), the 2D thumbnails and the print swatches itself (`lib/mockup.ts`, `lib/print/motifs.ts`), so those update instantly. Pattern drafting runs on the server and is called about 350 ms after the last change. The studio code in `app/studio/` imports only browser-safe modules (schema, controls, measurements, mockup, motifs, the 3D shapes), never the engines or costing.
 
 ## The spec is the contract
 
@@ -32,7 +32,7 @@ The browser draws the mockup and print swatches itself (`lib/mockup.ts`, `lib/pr
 
 ## What 3D drape would need
 
-Not built. Options, in order of effort:
+The studio has a 3D preview, but its shapes are built straight from measurements; the fabric does not hang or fold. A true drape (cloth simulated from the cut pieces) is not built. Options, in order of effort:
 
 1. **Rustle3D as a separate service.** Hand it our pieces (its import formats still need checking; it exports DXF, PDF, SVG and glTF), drive it through its CLI or MCP server, get a glTF back. Needs a VM with a GPU or a fast CPU, not Vercel. GPL-3.0, so keep it a separate program (see `licenses.md`).
 2. **GarmentCode's simulator.** Python + NVIDIA Warp on a GPU host. Needs our pieces mapped to its panel and stitch format, plus stitch pairs (which seam joins which). We already know the stitch pairs for each garment; they are implicit in the construction steps.

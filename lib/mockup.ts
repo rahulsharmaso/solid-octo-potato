@@ -21,7 +21,7 @@ export function colourHex(c: string | undefined, fallback = '#2b2d31'): string {
   return COLOR_HEX[t] ?? fallback
 }
 
-function shade(hex: string, k: number): string {
+export function shade(hex: string, k: number): string {
   const v = Number.parseInt(hex.slice(1), 16)
   const ch = (i: number) => {
     const c = (v >> i) & 255

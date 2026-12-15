@@ -15,18 +15,22 @@ With no `ANTHROPIC_API_KEY`, step 1 uses a simple keyword parser so the whole th
 
 ## The studio
 
-Three views on a black canvas, with the garment as the only colour on screen. The layout takes its cues from [rauchg/vercel-nedo](https://github.com/rauchg/vercel-nedo).
+One canvas, one tool open at a time. The layout follows Figma and Blender; the dark stage takes its cues from [rauchg/vercel-nedo](https://github.com/rauchg/vercel-nedo).
 
-- **Design.** Pick the garment from the rail on the left, see it front or back in the middle, and type changes into the bar under it ("make it oversized with a leaf print"). On the right, four folding sections hold every setting:
-  - **Style:** fit, length, sleeves, garment details, fabric from the catalog, colour.
-  - **Print:** plain, all-over sublimation or placement print. Eight repeat motifs with your own palette, scale and angle, or upload your own artwork.
-  - **Fit and sizes:** men's or women's base size chart, every cell editable in cm, plus pattern sliders for ease, lengths and details.
-  - **Quantities:** size run, units per size, notes for the factory.
-- **Pattern.** The pattern sheet for each size, all sizes stacked to check the grade, and the print file, which places the artwork on every printed piece, mirrored where pieces are cut in pairs.
-- **Files.** Downloads (tech pack, 1:1 PDF, DXF, SVG, print file, spec), the pattern checks, and finished measurements.
-- Undo and redo (Ctrl or Cmd+Z), and designs saved in the browser.
+- **Home.** Start a hoodie, T-shirt, shirt or trousers, or open a recent design. Designs save as you work, in the browser.
+- **3D view.** The garment in 3D, built from the size chart, fit and details. Drag to turn it all the way round, scroll to zoom, or use Front, Side, Back and the turntable. All-over prints show at their true repeat size; placement prints, pockets, plackets and buttons are drawn onto the surface.
+- **Pattern view.** Pattern pieces per size, all sizes stacked to check the grade, the print layout, and finished measurements.
+- **Tools** on the left open one small panel at a time: Garment, Shape, Fabric and colour, Print, Fit, Sizes. Keys 1 to 6 open them, Esc closes, P switches between 3D and Pattern, Ctrl or Cmd+Z undoes.
+- **Prompt** at the bottom takes changes in plain words ("make it oversized with a leaf print").
+- **Export** in the top right has the downloads (tech pack, 1:1 PDF, DXF, SVG, print file, spec) and any pattern checks that need attention.
 
-The studio shows no prices. Costing code stays in `lib/costing.ts` for later factory quotes, and the tech pack uses it only to work out fabric consumption. No money figures appear anywhere.
+The studio shows no prices. Costing code stays in `lib/costing.ts` for later factory quotes, and the tech pack uses it only to work out fabric consumption.
+
+### How the 3D view works
+
+`lib/three/model.ts` builds each garment as a few surfaces (body, sleeves, hood, collar, legs, ribbing) from the same body measurements and choices that drive the pattern. `app/studio/Viewer3D.tsx` draws them with [three.js](https://threejs.org) (MIT) over WebGL, so it runs in any current browser. It is a preview of shape and print, not a cloth simulation.
+
+vercel-nedo itself uses a neural cloth solver whose trained weights are licensed for non-commercial research only, so none of its weights or simulation code are used here. A licensed or in-house cloth simulator can replace the static shapes later without changing the rest of the studio.
 
 ## Why FreeSewing
 
@@ -82,11 +86,11 @@ See [docs/deploy-vercel.md](docs/deploy-vercel.md). The build passes; deploying 
 
 ## Known gaps
 
-- Size charts are FreeSewing's men's and women's measurement sets, not an Indian chart. You can edit every value under Fit and sizes.
+- Size charts are FreeSewing's men's and women's measurement sets, not an Indian chart. You can edit every value in the Sizes panel.
 - Fabric, print and CMT prices in `data/fabrics.json` are placeholders and are not shown anywhere yet.
 - DXF not yet tested in a factory CAD system.
-- No 3D drape. What it would take: [docs/architecture.md](docs/architecture.md).
+- The 3D view is a fixed shape, not a cloth simulation: it doesn't sag, fold or react to fabric weight. What a real drape would take: [docs/architecture.md](docs/architecture.md).
 - No accounts, server storage or payments. Saved designs live in the browser.
-- The mockup is a flat illustration, not a 3D drape.
+- Built and tested without a real browser. Check the 3D view and layout on a desktop and a phone before showing it to brands.
 
 Research notes: [docs/design2garmentcode.md](docs/design2garmentcode.md).
