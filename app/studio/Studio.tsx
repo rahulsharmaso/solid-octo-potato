@@ -5,34 +5,29 @@ import { describeStyle } from '@/lib/garments/describe'
 import { renderMockup } from '@/lib/mockup'
 import type { PatternPreview } from '@/lib/service'
 import { DEFAULT_SPEC, GARMENT_LABELS, GARMENTS, type Garment, type GarmentSpec, type Size, switchGarment } from '@/lib/spec/schema'
+import { FilesView } from './files'
 import { loadCurrent, loadDesigns, newId, type SavedDesign, saveCurrent, saveDesigns } from './library'
-import { ChatPanel, type ChatMsg, FitPanel, OrderPanel, PrintPanel, StylePanel } from './panels'
-import { Production } from './production'
+import { AskBar, type ChatMsg, FitPanel, OrderPanel, PrintPanel, StylePanel, SUMMARY } from './panels'
 import { Svg } from './ui'
 
-type Tab = 'chat' | 'style' | 'print' | 'fit' | 'order'
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'chat', label: 'Chat' },
-  { id: 'style', label: 'Style' },
-  { id: 'print', label: 'Print' },
-  { id: 'fit', label: 'Fit' },
-  { id: 'order', label: 'Order' },
-]
+type Mode = 'design' | 'pattern' | 'files'
+type Section = 'style' | 'print' | 'fit' | 'order'
 type SheetView = Size | 'nest' | 'print'
 
-const GARMENT_ICON: Record<Garment, string> = {
-  hoodie: 'M7 6l5-3 5 3 3 4-2 2v9H6v-9l-2-2 3-4z M9 5c0 3 6 3 6 0',
-  tshirt: 'M8 4l4 2 4-2 5 4-3 3-2-1v11H8V10l-2 1-3-3 5-4z',
-  shirt: 'M8 4l4 3 4-3 5 4-2 3-2-1v11H7V10l-2 1-2-3 5-4z M12 7v14',
-  trousers: 'M6 3h12l1 18h-5l-2-12-2 12H5L6 3z',
-}
+const SECTIONS: { id: Section; label: string }[] = [
+  { id: 'style', label: 'Style' },
+  { id: 'print', label: 'Print' },
+  { id: 'fit', label: 'Fit and sizes' },
+  { id: 'order', label: 'Quantities' },
+]
 
 export function Studio() {
   const [spec, setSpecRaw] = useState<GarmentSpec>(DEFAULT_SPEC)
   const [designId, setDesignId] = useState<string | undefined>()
   const [past, setPast] = useState<GarmentSpec[]>([])
   const [future, setFuture] = useState<GarmentSpec[]>([])
-  const [tab, setTab] = useState<Tab>('chat')
+  const [mode, setMode] = useState<Mode>('design')
+  const [open, setOpen] = useState<Section | null>('style')
   const [side, setSide] = useState<'front' | 'back'>('front')
   const [chat, setChat] = useState<ChatMsg[]>([])
   const [busy, setBusy] = useState(false)
@@ -44,7 +39,6 @@ export function Studio() {
   const [toast, setToast] = useState('')
   const loaded = useRef(false)
 
-  // Restore the last session and the design library.
   useEffect(() => {
     const cur = loadCurrent()
     if (cur) {
@@ -59,35 +53,46 @@ export function Studio() {
     if (loaded.current) saveCurrent(spec, designId)
   }, [spec, designId])
 
-  const commit = useCallback((next: GarmentSpec) => {
-    setSpecRaw((prev) => {
-      if (prev === next) return prev
-      setPast((p) => [...p.slice(-29), prev])
-      setFuture([])
-      return next
-    })
-  }, [])
+  const specRef = useRef(spec)
+  specRef.current = spec
+  const lastEdit = useRef(0)
   const update = useCallback((fn: (s: GarmentSpec) => GarmentSpec) => {
-    setSpecRaw((prev) => {
-      const next = fn(prev)
-      if (next === prev) return prev
-      setPast((p) => [...p.slice(-29), prev])
-      setFuture([])
-      return next
-    })
+    const prev = specRef.current
+    const next = fn(prev)
+    if (next === prev) return
+    specRef.current = next
+    // Slider drags and typing arrive as many small edits; keep them as one undo step.
+    const now = Date.now()
+    if (now - lastEdit.current > 500) setPast((p) => [...p.slice(-29), prev])
+    lastEdit.current = now
+    setFuture([])
+    setSpecRaw(next)
   }, [])
-  const undo = () => {
+  const commit = useCallback(
+    (next: GarmentSpec) => {
+      lastEdit.current = 0
+      update(() => next)
+    },
+    [update],
+  )
+  const undo = useCallback(() => {
     if (!past.length) return
-    setFuture((f) => [spec, ...f])
-    setSpecRaw(past[past.length - 1])
-    setPast((p) => p.slice(0, -1))
-  }
-  const redo = () => {
+    const prev = past[past.length - 1]
+    setFuture((f) => [specRef.current, ...f])
+    setPast(past.slice(0, -1))
+    specRef.current = prev
+    lastEdit.current = 0
+    setSpecRaw(prev)
+  }, [past])
+  const redo = useCallback(() => {
     if (!future.length) return
-    setPast((p) => [...p, spec])
-    setSpecRaw(future[0])
-    setFuture((f) => f.slice(1))
-  }
+    const next = future[0]
+    setPast((p) => [...p, specRef.current])
+    setFuture(future.slice(1))
+    specRef.current = next
+    lastEdit.current = 0
+    setSpecRaw(next)
+  }, [future])
 
   // Draft the pattern on the server shortly after the last change.
   useEffect(() => {
@@ -101,8 +106,7 @@ export function Studio() {
           body: JSON.stringify({ spec }),
           signal: ctl.signal,
         })
-        const data = (await res.json()) as PatternPreview
-        setPreview(data)
+        setPreview((await res.json()) as PatternPreview)
       } catch (e) {
         if ((e as Error).name !== 'AbortError') setPreview({ ok: false, issues: [{ level: 'error', code: 'network', message: 'Could not reach the pattern service.' }] })
       } finally {
@@ -116,7 +120,7 @@ export function Studio() {
   }, [spec])
 
   useEffect(() => {
-    if (typeof view === 'string' && view !== 'nest' && view !== 'print' && !spec.sizes.includes(view)) setView(spec.sizes[Math.floor(spec.sizes.length / 2)])
+    if (view !== 'nest' && view !== 'print' && !spec.sizes.includes(view)) setView(spec.sizes[Math.floor(spec.sizes.length / 2)])
     if (view === 'print' && spec.print.method === 'none') setView(spec.sizes[0])
   }, [spec.sizes, spec.print.method, view])
 
@@ -128,17 +132,17 @@ export function Studio() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement
-      if (target.closest('input, textarea')) return
+      if ((e.target as HTMLElement).closest('input, textarea')) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault()
         if (e.shiftKey) redo()
         else undo()
       }
+      if (e.key === 'Escape') setDrawer(false)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [undo, redo])
 
   async function send(text: string) {
     const turns: ChatMsg[] = [...chat, { role: 'user', content: text }]
@@ -152,7 +156,7 @@ export function Studio() {
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error ?? 'Request failed')
-      const note = data.source === 'rules' ? 'Offline parser. Add an API key for full chat.' : data.note
+      const note = data.source === 'rules' ? 'Read by the offline parser. Add an API key for full chat.' : data.note
       setChat([...turns, { role: 'assistant', content: data.reply, note }])
       if (data.spec) commit(data.spec)
     } catch (e) {
@@ -164,19 +168,19 @@ export function Studio() {
 
   function saveDesign() {
     const id = designId ?? newId()
-    const entry: SavedDesign = { id, name: spec.styleName, spec, updatedAt: Date.now() }
-    const list = [entry, ...designs.filter((d) => d.id !== id)]
+    const list = [{ id, name: spec.styleName, spec, updatedAt: Date.now() }, ...designs.filter((d) => d.id !== id)]
     const r = saveDesigns(list)
     if (!r.ok) return setToast('Browser storage is full, so the design was not saved.')
     setDesigns(loadDesigns())
     setDesignId(id)
-    setToast(r.droppedImages ? 'Saved. Uploaded images were too big to keep.' : 'Saved to My designs.')
+    setToast(r.droppedImages ? 'Saved. Uploaded images were too big to keep.' : 'Saved')
   }
 
   function openDesign(d: SavedDesign) {
     commit(d.spec)
     setDesignId(d.id)
     setDrawer(false)
+    setMode('design')
   }
 
   function deleteDesign(id: string) {
@@ -186,188 +190,214 @@ export function Studio() {
     if (designId === id) setDesignId(undefined)
   }
 
-  function newDesign(garment: Garment) {
-    commit(switchGarment({ ...DEFAULT_SPEC, styleName: `Untitled ${GARMENT_LABELS[garment]}` }, garment))
+  function newDesign() {
+    commit({ ...DEFAULT_SPEC, ...switchGarment(DEFAULT_SPEC, spec.garment) })
     setDesignId(undefined)
     setChat([])
     setDrawer(false)
+    setMode('design')
   }
 
-  const mockFront = useMemo(() => renderMockup(spec, { side: 'front', idPrefix: 'stage' }), [spec])
-  const mockBack = useMemo(() => renderMockup(spec, { side: 'back', idPrefix: 'stage' }), [spec])
+  const mockup = useMemo(() => renderMockup(spec, { side, idPrefix: 'stage' }), [spec, side])
+  const thumbs = useMemo(() => Object.fromEntries(GARMENTS.map((g) => [g, renderMockup(switchGarment(spec, g), { side: 'front', idPrefix: `rail-${g}` })])) as Record<Garment, string>, [spec])
   const sheet = preview?.sizes?.find((s) => s.size === view)
   const errors = preview?.issues?.filter((i) => i.level === 'error') ?? []
+  const warnCount = preview?.issues?.length ?? 0
 
   return (
-    <div className="studio">
-      <header className="topbar">
-        <div className="brand">
-          <span className="mark" aria-hidden="true" />
-          <span className="wordmark">Chat to Pattern</span>
-        </div>
-        <nav className="garments" aria-label="Garment">
-          {GARMENTS.map((g) => (
-            <button key={g} type="button" aria-pressed={spec.garment === g} className={spec.garment === g ? 'on' : ''} onClick={() => update((s) => switchGarment(s, g))}>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d={GARMENT_ICON[g]} />
-              </svg>
-              <span>{GARMENT_LABELS[g]}</span>
+    <div className="app">
+      <header className="bar">
+        <button type="button" className="brand" onClick={() => setMode('design')}>
+          <span className="brand-mark" aria-hidden="true" />
+          <span>Chat to Pattern</span>
+        </button>
+        <nav className="modes" aria-label="Views">
+          {(
+            [
+              ['design', 'Design'],
+              ['pattern', 'Pattern'],
+              ['files', 'Files'],
+            ] as const
+          ).map(([m, label]) => (
+            <button key={m} type="button" aria-current={mode === m ? 'page' : undefined} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>
+              {label}
+              {m === 'files' && warnCount ? <span className="count">{warnCount}</span> : null}
             </button>
           ))}
         </nav>
-        <div className="actions">
-          <button type="button" className="ghost" onClick={undo} disabled={!past.length} aria-label="Undo">
-            Undo
+        <div className="bar-actions">
+          <button type="button" className="icon" onClick={undo} disabled={!past.length} aria-label="Undo" title="Undo">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M7 5L3 9l4 4M3 9h9a5 5 0 010 10h-2" />
+            </svg>
           </button>
-          <button type="button" className="ghost" onClick={redo} disabled={!future.length} aria-label="Redo">
-            Redo
+          <button type="button" className="icon" onClick={redo} disabled={!future.length} aria-label="Redo" title="Redo">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M13 5l4 4-4 4M17 9H8a5 5 0 000 10h2" />
+            </svg>
           </button>
-          <button type="button" className="ghost" onClick={() => setDrawer(true)}>
-            My designs{designs.length ? ` (${designs.length})` : ''}
+          <button type="button" className="text" onClick={() => setDrawer(true)}>
+            Designs
           </button>
-          <button type="button" className="primary" onClick={saveDesign}>
+          <button type="button" className="solid" onClick={saveDesign}>
             Save
           </button>
         </div>
       </header>
 
-      <main className="workspace">
-        <section className="stage" aria-label="Garment preview">
-          <div className="stage-head">
-            <label className="style-name">
-              <span className="sr-only">Style name</span>
-              <input value={spec.styleName} maxLength={60} onChange={(e) => {
-                const v = e.target.value || 'Untitled'
-                update((s) => ({ ...s, styleName: v }))
-              }} />
-            </label>
-            <div className="seg small" role="radiogroup" aria-label="View">
-              {(['front', 'back'] as const).map((v) => (
-                <button key={v} type="button" role="radio" aria-checked={side === v} className={side === v ? 'on' : ''} onClick={() => setSide(v)}>
-                  {v === 'front' ? 'Front' : 'Back'}
+      {mode === 'design' ? (
+        <main className="design">
+          <nav className="rail" aria-label="Garment">
+            {GARMENTS.map((g) => (
+              <button key={g} type="button" aria-pressed={spec.garment === g} className={spec.garment === g ? 'on' : ''} onClick={() => update((s) => switchGarment(s, g))}>
+                <Svg className="rail-art" markup={thumbs[g]} label="" />
+                <span>{GARMENT_LABELS[g]}</span>
+              </button>
+            ))}
+          </nav>
+
+          <section className="stage" aria-label="Garment preview">
+            <Svg className="mockup" markup={mockup} label={`${spec.styleName}, ${side} view`} />
+            <div className="stage-caption">
+              <label className="style-name">
+                <span className="sr-only">Style name</span>
+                <input
+                  value={spec.styleName}
+                  maxLength={60}
+                  onChange={(e) => {
+                    const v = e.target.value || 'Untitled'
+                    update((s) => ({ ...s, styleName: v }))
+                  }}
+                />
+              </label>
+              <div className="flip" role="radiogroup" aria-label="Side">
+                {(['front', 'back'] as const).map((v) => (
+                  <button key={v} type="button" role="radio" aria-checked={side === v} className={side === v ? 'on' : ''} onClick={() => setSide(v)}>
+                    {v === 'front' ? 'Front' : 'Back'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p className="stage-desc">{describeStyle(spec)}</p>
+            <AskBar spec={spec} messages={chat} busy={busy} onSend={send} />
+          </section>
+
+          <aside className="inspector" aria-label="Settings">
+            {SECTIONS.map((sec) => {
+              const isOpen = open === sec.id
+              return (
+                <div key={sec.id} className={`acc${isOpen ? ' open' : ''}`}>
+                  <h2>
+                    <button type="button" aria-expanded={isOpen} aria-controls={`acc-${sec.id}`} onClick={() => setOpen(isOpen ? null : sec.id)}>
+                      <span className="acc-title">{sec.label}</span>
+                      <span className="acc-sum">{SUMMARY[sec.id](spec)}</span>
+                      <svg viewBox="0 0 20 20" aria-hidden="true">
+                        <path d="M5 8l5 5 5-5" />
+                      </svg>
+                    </button>
+                  </h2>
+                  {isOpen ? (
+                    <div id={`acc-${sec.id}`} className="acc-body">
+                      {sec.id === 'style' ? <StylePanel spec={spec} update={update} /> : null}
+                      {sec.id === 'print' ? <PrintPanel spec={spec} update={update} /> : null}
+                      {sec.id === 'fit' ? <FitPanel spec={spec} update={update} /> : null}
+                      {sec.id === 'order' ? <OrderPanel spec={spec} update={update} /> : null}
+                    </div>
+                  ) : null}
+                </div>
+              )
+            })}
+            <button type="button" className="next" onClick={() => setMode('pattern')}>
+              See the pattern
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M4 10h12M11 5l5 5-5 5" />
+              </svg>
+            </button>
+          </aside>
+        </main>
+      ) : null}
+
+      {mode === 'pattern' ? (
+        <main className="pattern">
+          <div className="pattern-bar">
+            <div className="pattern-title">
+              <h1>{spec.styleName}</h1>
+              <p className="dim">
+                {preview?.sizes?.[0]?.pieceCount ?? '…'} pieces · {spec.seamAllowanceMm} mm seam allowance{drafting ? ' · updating' : ''}
+              </p>
+            </div>
+            <div className="pills" role="radiogroup" aria-label="Pattern view">
+              {spec.sizes.map((z) => (
+                <button key={z} type="button" role="radio" aria-checked={view === z} className={view === z ? 'on' : ''} onClick={() => setView(z)}>
+                  {z}
                 </button>
               ))}
+              <span className="sep" aria-hidden="true" />
+              <button type="button" role="radio" aria-checked={view === 'nest'} className={view === 'nest' ? 'on' : ''} onClick={() => setView('nest')}>
+                All sizes
+              </button>
+              {spec.print.method !== 'none' ? (
+                <button type="button" role="radio" aria-checked={view === 'print'} className={view === 'print' ? 'on' : ''} onClick={() => setView('print')}>
+                  Print
+                </button>
+              ) : null}
             </div>
           </div>
-          <Svg className="mockup" markup={side === 'front' ? mockFront : mockBack} label={`${spec.styleName}, ${side} view`} />
-          <p className="caption">{describeStyle(spec)}</p>
-          <div className="stage-stats" aria-live="polite">
-            {preview?.cost ? (
-              <>
-                <span>
-                  <strong>{preview.cost.currency} {Math.round(preview.cost.averageUnitCost)}</strong> per unit
-                </span>
-                <span>
-                  <strong>{preview.cost.totalUnits}</strong> units
-                </span>
-                <span>
-                  <strong>{preview.sizes?.[0]?.pieceCount ?? 0}</strong> pattern pieces
-                </span>
-              </>
-            ) : null}
-            {drafting ? <span className="drafting">Drafting…</span> : null}
+          <div className={`paper${drafting ? ' busy' : ''}`}>
+            {errors.length ? (
+              <ul className="errors">
+                {errors.map((e) => (
+                  <li key={e.code + e.message}>{e.message}</li>
+                ))}
+              </ul>
+            ) : view === 'nest' && preview?.nestSvg ? (
+              <Svg markup={preview.nestSvg} label={`${preview.nestPiece ?? 'Front'} in every size`} />
+            ) : view === 'print' && preview?.printSvg ? (
+              <Svg markup={preview.printSvg} label="Print layout" />
+            ) : sheet ? (
+              <Svg markup={sheet.svg} label={`Pattern pieces, size ${sheet.size}`} />
+            ) : (
+              <p className="paper-wait">Drafting…</p>
+            )}
           </div>
-        </section>
+          <p className="dim small">
+            {view === 'nest'
+              ? `${preview?.nestPiece ?? 'The front'} in every size, stacked, to check the grade.`
+              : view === 'print'
+                ? 'Artwork on each printed piece, mirrored where pieces are cut in pairs.'
+                : 'Outer line is the cutting line. The thin inner line is the stitch line.'}
+          </p>
+        </main>
+      ) : null}
 
-        <aside className="editor" aria-label="Design controls">
-          <div className="tabs" role="tablist" aria-label="Design controls">
-            {TABS.map((t) => (
-              <button key={t.id} role="tab" type="button" id={`tab-${t.id}`} aria-selected={tab === t.id} aria-controls={`panel-${t.id}`} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)}>
-                {t.label}
-              </button>
-            ))}
-          </div>
-          <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="tabpanel">
-            {tab === 'chat' ? <ChatPanel spec={spec} messages={chat} busy={busy} onSend={send} /> : null}
-            {tab === 'style' ? <StylePanel spec={spec} update={update} /> : null}
-            {tab === 'print' ? <PrintPanel spec={spec} update={update} /> : null}
-            {tab === 'fit' ? <FitPanel spec={spec} update={update} /> : null}
-            {tab === 'order' ? <OrderPanel spec={spec} update={update} /> : null}
-          </div>
-        </aside>
-      </main>
-
-      <section className="sheet" aria-labelledby="sheet-title">
-        <div className="sheet-head">
-          <div>
-            <h2 id="sheet-title">Pattern</h2>
-            <p className="muted small">
-              {preview?.engine ? `Drafted with ${preview.engine}. ` : ''}Every piece includes a {spec.seamAllowanceMm} mm seam allowance. Grey lines are the stitch lines.
-            </p>
-          </div>
-          <div className="seg" role="radiogroup" aria-label="Pattern view">
-            {spec.sizes.map((z) => (
-              <button key={z} type="button" role="radio" aria-checked={view === z} className={view === z ? 'on' : ''} onClick={() => setView(z)}>
-                {z}
-              </button>
-            ))}
-            <button type="button" role="radio" aria-checked={view === 'nest'} className={view === 'nest' ? 'on' : ''} onClick={() => setView('nest')}>
-              Grading
-            </button>
-            {spec.print.method !== 'none' ? (
-              <button type="button" role="radio" aria-checked={view === 'print'} className={view === 'print' ? 'on' : ''} onClick={() => setView('print')}>
-                Print file
-              </button>
-            ) : null}
-          </div>
-        </div>
-        <div className={`sheet-canvas${drafting ? ' busy' : ''}`}>
-          {errors.length ? (
-            <ul className="errors">
-              {errors.map((e) => (
-                <li key={e.code + e.message}>{e.message}</li>
-              ))}
-            </ul>
-          ) : view === 'nest' && preview?.nestSvg ? (
-            <Svg markup={preview.nestSvg} label={`Graded nest of the ${preview.nestPiece ?? 'front'}`} />
-          ) : view === 'print' && preview?.printSvg ? (
-            <Svg markup={preview.printSvg} label="Print-ready layout" />
-          ) : sheet ? (
-            <Svg markup={sheet.svg} label={`Pattern pieces, size ${sheet.size}`} />
-          ) : (
-            <p className="muted">Drafting the pattern…</p>
-          )}
-        </div>
-        {view === 'nest' && preview?.nestPiece ? <p className="muted small">{preview.nestPiece} in every size, stacked from the same origin, so you can check the grade.</p> : null}
-        {sheet?.warnings?.length && view !== 'nest' && view !== 'print' ? <p className="warn small">{sheet.warnings.join(' ')}</p> : null}
-      </section>
-
-      <Production spec={spec} preview={preview} onToast={setToast} />
-
-      <footer className="foot">
-        <p>Prototype. Fabric prices and costs are placeholder numbers, not supplier quotes. Pattern drafting uses MIT-licensed FreeSewing designs.</p>
-      </footer>
+      {mode === 'files' ? <FilesView spec={spec} preview={preview} onToast={setToast} /> : null}
 
       {drawer ? (
         <div className="drawer-wrap" role="presentation" onClick={() => setDrawer(false)}>
-          <div className="drawer" role="dialog" aria-modal="true" aria-label="My designs" onClick={(e) => e.stopPropagation()}>
+          <div className="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" onClick={(e) => e.stopPropagation()}>
             <div className="drawer-head">
-              <h2>My designs</h2>
-              <button type="button" className="ghost" onClick={() => setDrawer(false)}>
+              <h2 id="drawer-title">Designs</h2>
+              <button type="button" className="text" onClick={() => setDrawer(false)}>
                 Close
               </button>
             </div>
-            <div className="new-row">
-              {GARMENTS.map((g) => (
-                <button key={g} type="button" className="chip" onClick={() => newDesign(g)}>
-                  New {GARMENT_LABELS[g].toLowerCase()}
-                </button>
-              ))}
-            </div>
-            {designs.length === 0 ? <p className="muted">Nothing saved yet. Designs are kept in this browser.</p> : null}
+            <button type="button" className="solid wide" onClick={newDesign}>
+              New design
+            </button>
+            {designs.length === 0 ? <p className="dim">Nothing saved yet. Saved designs stay in this browser.</p> : null}
             <ul className="design-list">
               {designs.map((d) => (
                 <li key={d.id}>
                   <button type="button" className="design-open" onClick={() => openDesign(d)}>
                     <Svg className="thumb" markup={renderMockup(d.spec, { side: 'front', idPrefix: `th-${d.id}` })} label="" />
                     <span>
-                      <strong>{d.name}</strong>
-                      <small>
+                      <span className="design-name">{d.name}</span>
+                      <span className="dim">
                         {GARMENT_LABELS[d.spec.garment]} · {new Date(d.updatedAt).toLocaleDateString()}
-                      </small>
+                      </span>
                     </span>
                   </button>
-                  <button type="button" className="link danger" onClick={() => deleteDesign(d.id)} aria-label={`Delete ${d.name}`}>
+                  <button type="button" className="text danger" onClick={() => deleteDesign(d.id)} aria-label={`Delete ${d.name}`}>
                     Delete
                   </button>
                 </li>

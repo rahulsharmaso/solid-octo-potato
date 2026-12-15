@@ -1,6 +1,6 @@
 # Chat to Pattern (prototype)
 
-Design a hoodie, T-shirt, shirt or trousers in plain words or with the studio controls, and get back a graded sewing pattern (S to XL) with seam allowance, a print-ready file, a factory DXF, a 1:1 PDF and a tech pack draft with BOM, trims, points of measure, cut list and a cost estimate.
+Design a hoodie, T-shirt, shirt or trousers in plain words or with the studio controls, and get back a graded sewing pattern (S to XL) with seam allowance, a print-ready file, a factory DXF, a 1:1 PDF and a tech pack draft with BOM, trims, points of measure and cut list.
 
 This is the first working slice of the AI clothing design and production platform: software first, with partner factories doing the making. The first category is polyester all-over-print hoodies (sublimation, single-ply cut, sew).
 
@@ -15,15 +15,18 @@ With no `ANTHROPIC_API_KEY`, step 1 uses a simple keyword parser so the whole th
 
 ## The studio
 
-- **Garment switcher** for hoodie, T-shirt, shirt and trousers, with a live front and back mockup that shows fit, details, colour and print at true repeat scale.
-- **Chat** to set everything in words, with suggestions per garment.
-- **Style:** fit, length, sleeves, garment details, fabric from the catalog, colour.
-- **Print:** plain, all-over sublimation or placement print. Eight repeat motifs with your own palette, scale and angle, or upload your own artwork. The print file places the artwork on every printed pattern piece, mirrored where pieces are cut in pairs.
-- **Fit:** men's or women's base size chart, every cell editable in cm, plus pattern sliders for ease, lengths and details (for example chest ease, sleeve length, collar height, knee width).
-- **Order:** size run, quantity per size, notes for the factory.
-- **Pattern sheet** per size, a graded nest to check the grade, and the print file.
-- **Production:** downloads, checks, a cost table with trims, and finished measurements.
-- Undo and redo, and designs saved in the browser.
+Three views on a black canvas, with the garment as the only colour on screen. The layout takes its cues from [rauchg/vercel-nedo](https://github.com/rauchg/vercel-nedo).
+
+- **Design.** Pick the garment from the rail on the left, see it front or back in the middle, and type changes into the bar under it ("make it oversized with a leaf print"). On the right, four folding sections hold every setting:
+  - **Style:** fit, length, sleeves, garment details, fabric from the catalog, colour.
+  - **Print:** plain, all-over sublimation or placement print. Eight repeat motifs with your own palette, scale and angle, or upload your own artwork.
+  - **Fit and sizes:** men's or women's base size chart, every cell editable in cm, plus pattern sliders for ease, lengths and details.
+  - **Quantities:** size run, units per size, notes for the factory.
+- **Pattern.** The pattern sheet for each size, all sizes stacked to check the grade, and the print file, which places the artwork on every printed piece, mirrored where pieces are cut in pairs.
+- **Files.** Downloads (tech pack, 1:1 PDF, DXF, SVG, print file, spec), the pattern checks, and finished measurements.
+- Undo and redo (Ctrl or Cmd+Z), and designs saved in the browser.
+
+The studio shows no prices. Costing code stays in `lib/costing.ts` for later factory quotes, and the tech pack uses it only to work out fabric consumption. No money figures appear anywhere.
 
 ## Why FreeSewing
 
@@ -34,7 +37,7 @@ It already has factory-style patterns for all four garments, it is MIT licensed,
 ```bash
 npm install
 npm run dev          # http://localhost:3000
-npm test             # 37 tests: schema, parser, all garments, seam allowance, exports, costing
+npm test             # 37 tests: schema, parser, all garments, seam allowance, exports, consumption
 npm run demo         # writes sample outputs to samples/
 npm run build        # production build (what Vercel runs)
 ```
@@ -58,7 +61,7 @@ Each has the spec JSON, one SVG per size, a graded nest, a 1:1 pattern PDF, an A
 | Route | Body | Returns |
 |---|---|---|
 | `POST /api/design` | `{ messages, spec? }` | `{ spec, reply, source, issues }` |
-| `POST /api/pattern` | `{ spec }` | SVG per size, graded nest, print file, cost, POMs, issues |
+| `POST /api/pattern` | `{ spec }` | SVG per size, graded nest, print file, POMs, issues |
 | `POST /api/export` | `{ spec, format: svg \| pdf \| dxf \| techpack \| print \| json, size? }` | the file |
 | `GET /api/health` | | engines, model, whether an API key is set |
 
@@ -79,8 +82,8 @@ See [docs/deploy-vercel.md](docs/deploy-vercel.md). The build passes; deploying 
 
 ## Known gaps
 
-- Size charts are FreeSewing's men's and women's measurement sets, not an Indian chart. You can edit every value in the Fit tab.
-- Fabric, print and CMT prices are placeholders.
+- Size charts are FreeSewing's men's and women's measurement sets, not an Indian chart. You can edit every value under Fit and sizes.
+- Fabric, print and CMT prices in `data/fabrics.json` are placeholders and are not shown anywhere yet.
 - DXF not yet tested in a factory CAD system.
 - No 3D drape. What it would take: [docs/architecture.md](docs/architecture.md).
 - No accounts, server storage or payments. Saved designs live in the browser.

@@ -25,17 +25,19 @@ const SUGGESTIONS: Record<GarmentSpec['garment'], string[]> = {
   trousers: ['Wide leg, no belt loops', 'Slim cropped chinos in olive', 'Women’s straight leg, 60 pairs'],
 }
 
-export function ChatPanel(props: {
+export function AskBar(props: {
   spec: GarmentSpec
   messages: ChatMsg[]
   busy: boolean
   onSend: (text: string) => void
 }) {
   const [draft, setDraft] = useState('')
+  const [open, setOpen] = useState(false)
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' })
-  }, [props.messages.length])
+  }, [props.messages.length, open])
+  const last = [...props.messages].reverse().find((m) => m.role === 'assistant')
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const t = draft.trim()
@@ -44,43 +46,55 @@ export function ChatPanel(props: {
     setDraft('')
   }
   return (
-    <div className="chat">
-      <div className="chat-log" aria-live="polite">
-        {props.messages.length === 0 ? (
-          <p className="muted">Describe the piece the way you would to a sampling master. I set the pattern parameters and you can fine-tune everything in the other tabs.</p>
-        ) : null}
-        {props.messages.map((m, i) => (
-          <div key={i} className={`bubble ${m.role}`}>
-            <p>{m.content}</p>
-            {m.note ? <small>{m.note}</small> : null}
-          </div>
-        ))}
-        {props.busy ? <div className="bubble assistant pending">Working on it…</div> : null}
-        <div ref={end} />
-      </div>
-      <div className="chips">
-        {SUGGESTIONS[props.spec.garment].map((s) => (
-          <button key={s} type="button" className="chip" onClick={() => props.onSend(s)} disabled={props.busy}>
-            {s}
+    <div className={`ask${open ? ' open' : ''}`}>
+      {open && props.messages.length ? (
+        <div className="ask-log" aria-live="polite">
+          {props.messages.map((m, i) => (
+            <div key={i} className={`msg ${m.role}`}>
+              <p>{m.content}</p>
+              {m.note ? <small>{m.note}</small> : null}
+            </div>
+          ))}
+          <div ref={end} />
+        </div>
+      ) : null}
+      {!open ? (
+        props.busy ? (
+          <p className="ask-last">Working on it…</p>
+        ) : last ? (
+          <button type="button" className="ask-last" onClick={() => setOpen(true)}>
+            {last.content}
           </button>
-        ))}
-      </div>
-      <form className="chat-form" onSubmit={submit}>
-        <label htmlFor="chat-input" className="sr-only">
-          Message
+        ) : (
+          <div className="ask-chips">
+            {SUGGESTIONS[props.spec.garment].map((s) => (
+              <button key={s} type="button" onClick={() => props.onSend(s)}>
+                {s}
+              </button>
+            ))}
+          </div>
+        )
+      ) : null}
+      <form className="ask-form" onSubmit={submit}>
+        <label htmlFor="ask-input" className="sr-only">
+          Describe a change
         </label>
-        <textarea
-          id="chat-input"
-          rows={2}
+        <input
+          id="ask-input"
           value={draft}
-          placeholder="e.g. Relaxed shirt in viscose, short sleeves, curved hem, 100 pieces"
+          autoComplete="off"
+          placeholder={`Describe the ${props.spec.garment === 'tshirt' ? 'T-shirt' : props.spec.garment} or a change to it`}
           onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) submit(e)
-          }}
         />
-        <button type="submit" className="primary" disabled={props.busy || !draft.trim()}>
-          Send
+        {props.messages.length ? (
+          <button type="button" className="ask-toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+            {open ? 'Hide' : 'History'}
+          </button>
+        ) : null}
+        <button type="submit" className="ask-send" disabled={props.busy || !draft.trim()} aria-label="Send">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M10 16V4M5 9l5-5 5 5" />
+          </svg>
         </button>
       </form>
     </div>
@@ -88,6 +102,13 @@ export function ChatPanel(props: {
 }
 
 const COLOR_CHOICES = Object.keys(COLOR_HEX).filter((c) => c !== 'gray')
+
+export const SUMMARY = {
+  style: (s: GarmentSpec) => [s.fit, s.garment === 'trousers' ? s.details.trousers.leg + ' leg' : s.length, s.garment === 'tshirt' || s.garment === 'shirt' ? s.sleeve + ' sleeve' : ''].filter(Boolean).join(' · '),
+  print: (s: GarmentSpec) => (s.print.method === 'none' ? 'Plain' : s.print.method === 'sublimation-all-over' ? `All-over, ${s.artwork.source === 'upload' ? 'your artwork' : MOTIF_LABELS[s.artwork.motif].toLowerCase()}` : `Placement, ${s.artwork.placement.area.replace('-', ' ')}`),
+  fit: (s: GarmentSpec) => `${s.sizeProfile === 'menswear' ? "Men's" : "Women's"} chart${Object.keys(s.adjust).length ? ', adjusted' : ''}`,
+  order: (s: GarmentSpec) => `${totalQuantity(s)} units, ${s.sizes.join(' ')}`,
+}
 
 export function StylePanel({ spec, update }: { spec: GarmentSpec; update: Update }) {
   const shells = fabrics.fabrics.filter((f) => f.role === 'shell' && f.garments.includes(spec.garment))
@@ -176,7 +197,7 @@ export function StylePanel({ spec, update }: { spec: GarmentSpec; update: Update
             >
               <strong>{f.name}</strong>
               <span>
-                {f.gsm} gsm · {f.usableWidthMm / 10} cm wide · {fabrics.currency} {f.pricePerMeter}/m{f.sublimationOk ? ' · takes sublimation' : ''}
+                {f.gsm} gsm · {f.usableWidthMm / 10} cm wide{f.sublimationOk ? ' · takes sublimation print' : ''}
               </span>
             </button>
           ))}

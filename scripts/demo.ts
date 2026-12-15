@@ -7,7 +7,6 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { costPattern } from '../lib/costing'
 import { designFromChat } from '../lib/llm/designAgent'
 import { pointsOfMeasure } from '../lib/pom'
 import { buildPattern, exportPattern, slug } from '../lib/service'
@@ -48,9 +47,7 @@ for (const prompt of PROMPTS) {
     const mid = set.sizes[Math.floor(set.sizes.length / 2)]
     writeFileSync(join(dir, `print-${mid.size}.svg`), renderPrintSvg(set, mid))
   }
-  const cost = costPattern(set)
   const pom = pointsOfMeasure(set.sizes, set.spec.garment)
   console.log(`  ${set.sizes.length} sizes x ${set.sizes[0].pieces.length} pieces -> ${dir}/`)
-  console.log(`  cost: avg INR ${cost.averageUnitCost.toFixed(0)}/unit, ${cost.totalUnits} units, ~INR ${cost.productionTotal.toFixed(0)} (placeholder rates)`)
   console.log(`  ${pom[0].name} (cm): ${set.sizes.map((s) => `${s.size} ${(pom[0].valuesMm[s.size] / 10).toFixed(1)}`).join(', ')}`)
 }

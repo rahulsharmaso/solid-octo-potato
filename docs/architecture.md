@@ -16,7 +16,7 @@ lib/engine/pattern.ts    drafts S, M, L, XL from data/size-charts.json plus any 
    |                     unfolds fold pieces, adds seam allowance (Clipper), notches, grainlines
    v
 lib/export/*             SVG per size, graded nest, print file, 1:1 PDF, AAMA-style DXF, tech pack PDF
-lib/costing.ts, pom.ts   consumption, cost per unit, points of measure
+lib/costing.ts, pom.ts   fabric consumption (and unused cost model), points of measure
    |  POST /api/export
    v
 download

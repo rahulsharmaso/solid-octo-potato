@@ -83,7 +83,7 @@ class Writer {
 
 const cm = (mm: number) => (mm / 10).toFixed(1)
 
-/** Tech pack draft: summary, BOM, size chart (POM), cut list, construction, costing, flags. */
+/** Tech pack draft: summary, BOM, size chart (POM), cut list, construction, flags. */
 export async function renderTechPack(set: PatternSet, now = new Date()): Promise<Uint8Array> {
   const spec = set.spec
   const doc = await PDFDocument.create()
@@ -124,9 +124,9 @@ export async function renderTechPack(set: PatternSet, now = new Date()): Promise
     bomRows.push([m, f.name, `${f.gsm} gsm`, `${f.usableWidthMm / 10} cm`, costs.sizes.map((c) => `${c.size} ${(c.metersByMaterial[m] ?? 0).toFixed(2)}`).join(' / ')])
   }
   w.table(['Use', 'Material', 'Weight', 'Width', 'Consumption m/unit (est.)'], bomRows, [45, 190, 45, 45, 190])
-  const trims = costs.trims.map((t) => [t.name, String(t.quantity), t.unitCost.toFixed(1)])
-  trims.push(['Thread, polyester core-spun, colour matched', 'as needed', '-'])
-  w.table(['Trim', 'Qty/unit', 'Unit cost'], trims, [340, 70, 70])
+  const trims = costs.trims.map((t) => [t.name, String(t.quantity)])
+  trims.push(['Thread, polyester core-spun, colour matched', 'as needed'])
+  w.table(['Trim', 'Qty/unit'], trims, [400, 80])
 
   w.h2('Points of measure, finished garment (cm)')
   const poms = pointsOfMeasure(set.sizes, set.spec.garment)
@@ -160,15 +160,6 @@ export async function renderTechPack(set: PatternSet, now = new Date()): Promise
   garmentDef(spec.garment)
     .construction(spec)
     .forEach((s, i) => w.p(`${i + 1}. ${s}`))
-
-  w.h2(`Cost estimate (${costs.currency}, placeholder rates)`)
-  w.table(
-    ['Size', 'Units', 'Fabric', 'Print', 'Trims', 'CMT', 'Unit cost'],
-    costs.sizes.map((c) => [c.size, String(c.quantity), c.fabricCost.toFixed(0), c.printCost.toFixed(0), c.trimCost.toFixed(0), c.cmtCost.toFixed(0), c.unitCost.toFixed(0)]),
-    [50, 50, 70, 70, 70, 70, 80],
-  )
-  w.p(`Average unit cost ${costs.averageUnitCost.toFixed(0)}. Production total ${costs.productionTotal.toFixed(0)}. Sampling estimate ${costs.samplingEstimate.toFixed(0)}.`)
-  for (const a of costs.assumptions) w.p(`- ${a}`, 8)
 
   w.h2('Open checks before production')
   const issues = [...validateSpec(spec).issues, ...validatePattern(set)]

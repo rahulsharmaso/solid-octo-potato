@@ -1,4 +1,3 @@
-import { costPattern, type CostSummary } from './costing'
 import { draftPattern, type PatternSet } from './engine/pattern'
 import { renderDxf } from './export/dxf'
 import { renderPatternPdf } from './export/pdf'
@@ -14,7 +13,6 @@ export interface PatternPreview {
   issues: Issue[]
   spec?: GarmentSpec
   engine?: string
-  cost?: CostSummary
   pom?: Pom[]
   sizes?: { size: Size; svg: string; pieceCount: number; warnings: string[] }[]
   nestSvg?: string
@@ -40,7 +38,6 @@ export function previewPattern(input: unknown): PatternPreview {
     issues,
     spec: set.spec,
     engine: set.engine,
-    cost: costPattern(set),
     pom: pointsOfMeasure(set.sizes, set.spec.garment),
     sizes: set.sizes.map((s) => ({ size: s.size, svg: renderSizeSvg(set, s), pieceCount: s.pieces.length, warnings: s.warnings })),
     nestSvg: renderNestSvg(set, nestPieceId(set)),
