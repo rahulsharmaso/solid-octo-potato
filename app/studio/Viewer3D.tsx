@@ -329,15 +329,22 @@ export default function Viewer3D(props: Props) {
     controls.maxPolarAngle = Math.PI * 0.62
     controls.autoRotateSpeed = 1.6
 
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6)
+    // Studio lighting for a product shot: a soft warm key that casts the shadow,
+    // a cool fill from the other side and a rim light behind to lift the outline.
+    const sun = new THREE.DirectionalLight(0xfff8f0, 1.45)
     sun.castShadow = true
     sun.shadow.mapSize.set(2048, 2048)
-    sun.shadow.radius = 6
+    sun.shadow.radius = 10
     sun.shadow.bias = -0.0004
     scene.add(sun, sun.target)
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x303030, 0.35))
+    const fill = new THREE.DirectionalLight(0xeef2ff, 0.38)
+    fill.position.set(-1.2, 0.4, 1)
+    const rim = new THREE.DirectionalLight(0xffffff, 0.75)
+    rim.position.set(0.4, 1.1, -1.6)
+    scene.add(fill, rim)
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x9a9088, 0.42))
 
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.ShadowMaterial({ opacity: 0.32 }))
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.ShadowMaterial({ opacity: 0.2 }))
     ground.rotation.x = -Math.PI / 2
     ground.receiveShadow = true
     scene.add(ground)

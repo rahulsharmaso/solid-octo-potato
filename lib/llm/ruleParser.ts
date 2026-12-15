@@ -1,6 +1,8 @@
 import fabrics from '../../data/fabrics.json'
 import { COLOR_HEX } from '../mockup'
 import { DEFAULT_FABRIC, type Garment, GARMENT_LABELS, type GarmentSpec, type Motif, SIZES, type Size, switchGarment } from '../spec/schema'
+import { isLibraryPrint, LIBRARY_INFO } from '../print/library'
+import { MOTIF_LABELS } from '../print/motifs'
 
 /**
  * Offline fallback when no ANTHROPIC_API_KEY is set (or the API call fails).
@@ -17,13 +19,37 @@ const GARMENT_WORDS: [RegExp, Garment][] = [
 ]
 
 const MOTIF_WORDS: [RegExp, Motif][] = [
-  [/stripe|striped|pinstripe|breton/, 'stripes'],
-  [/check|plaid|gingham|tartan|madras/, 'checks'],
+  // The print library first: finished prints for named styles.
+  [/paisley/, 'paisley'],
+  [/mughal|\bbutt?a\b|flowering plant/, 'buta'],
+  [/\bjaal\b|\bjali\b|trellis|lattice/, 'jaal'],
+  [/block[- ]?print|\bbooti|rosette/, 'booti'],
+  [/\bikat\b/, 'ikat'],
+  [/\broses?\b/, 'rose'],
+  [/popp(y|ies)/, 'poppy'],
+  [/ditsy|small flowers?|tiny flowers?|floral|flowers?/, 'ditsy'],
+  [/\bogee\b/, 'ogee'],
+  [/quatrefoil|moroccan/, 'quatrefoil'],
+  [/chevron|zig ?zag/, 'chevron'],
+  [/houndstooth|dogtooth/, 'houndstooth'],
+  [/herringbone/, 'herringbone'],
+  [/breton|nautical stripe|sailor stripe/, 'breton'],
+  [/pin ?stripe/, 'pinstripe'],
+  [/gingham/, 'gingham'],
+  [/tartan|plaid|madras/, 'tartan'],
+  [/window ?pane/, 'windowpane'],
+  [/seigaiha|fish ?scales?|japanese wave/, 'seigaiha'],
+  [/terrazzo/, 'terrazzo'],
+  [/leopard|cheetah|animal print/, 'leopard'],
+  [/brush ?strokes?|painterly/, 'brushstroke'],
+  // The basic fills.
+  [/stripe|striped/, 'stripes'],
+  [/check|checked/, 'checks'],
   [/dots?\b|polka|spots?\b/, 'dots'],
   [/camo|camouflage/, 'camo'],
   [/wave|ocean|sea\b|monsoon|ripple/, 'waves'],
-  [/triangle|geometric|geo\b|aztec|zig ?zag|chevron/, 'triangles'],
-  [/leaf|leaves|tropical|palm|floral|flower|botanical|jungle/, 'leaves'],
+  [/triangle|geometric|geo\b|aztec/, 'triangles'],
+  [/leaf|leaves|tropical|palm|botanical|jungle/, 'leaves'],
   [/gradient|ombre|fade|tie[- ]?dye/, 'gradient'],
 ]
 
@@ -193,8 +219,9 @@ export function ruleParse(text: string, current: GarmentSpec): { spec: GarmentSp
   }
 
   if (motif && garment !== 'trousers') {
-    const palette = colors.length >= 2 ? colors.slice(0, 5).map((c) => COLOR_HEX[c]) : spec.artwork.palette
-    set('artwork', { ...spec.artwork, source: 'motif', motif, palette }, `${motif} motif`)
+    const lib = isLibraryPrint(motif) && motif !== spec.artwork.motif ? LIBRARY_INFO[motif] : undefined
+    const palette = colors.length >= 2 ? colors.slice(0, 5).map((c) => COLOR_HEX[c]) : (lib?.palette ?? spec.artwork.palette)
+    set('artwork', { ...spec.artwork, source: 'motif', motif, palette, scaleMm: lib?.scaleMm ?? spec.artwork.scaleMm }, `${MOTIF_LABELS[motif].toLowerCase()} print`)
   }
   if (colors.length) set('colors', colors, 'colours')
 

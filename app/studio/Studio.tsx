@@ -10,7 +10,9 @@ import { ExportMenu, Measurements } from './files'
 import { knockOutBackground } from './imageTools'
 import { loadCurrent, loadDesigns, newId, type SavedDesign, saveDesigns } from './library'
 import type { DesignCommand } from './DesignCanvas'
-import { BodyFields, ColourFields, FabricFields, FillFields, OrderFields, SpecSheet, StyleFields } from './panels'
+import { SpecSheet } from './panels'
+import { PrintStep, Steps } from './steps'
+import { type Silhouette, SILHOUETTES, specFromSilhouette } from '@/lib/library/silhouettes'
 import PatternCanvas, { type CanvasCommand } from './PatternCanvas'
 import { Svg } from './ui'
 import type { DrapeState, ViewCommand } from './Viewer3D'
@@ -106,10 +108,12 @@ export function Studio() {
     })
   }, [])
 
-  function create(g: Garment) {
-    const spec = switchGarment(DEFAULT_SPEC, g)
+  const [firstPrompt, setFirstPrompt] = useState<string | undefined>()
+
+  function create(spec: GarmentSpec, prompt?: string) {
     const d = { id: newId(), name: spec.styleName, spec, updatedAt: Date.now() }
     store(d)
+    setFirstPrompt(prompt)
     setOpen(d)
   }
 
@@ -125,9 +129,9 @@ export function Studio() {
   return (
     <>
       {open ? (
-        <Editor key={open.id} design={open} onSave={store} onHome={() => setOpen(null)} onToast={setToast} />
+        <Editor key={open.id} design={open} initialPrompt={firstPrompt} onSave={store} onHome={() => { setFirstPrompt(undefined); setOpen(null) }} onToast={setToast} />
       ) : (
-        <Home ready={ready} designs={designs} onCreate={create} onOpen={setOpen} onDelete={remove} />
+        <Home ready={ready} designs={designs} onCreate={create} onOpen={(d) => { setFirstPrompt(undefined); setOpen(d) }} onDelete={remove} />
       )}
       {toast ? (
         <div className="toast" role="status">
@@ -154,67 +158,134 @@ function Brand(props: { onClick?: () => void }) {
   )
 }
 
-function Home(props: { ready: boolean; designs: SavedDesign[]; onCreate: (g: Garment) => void; onOpen: (d: SavedDesign) => void; onDelete: (d: SavedDesign) => void }) {
-  const templates = useMemo(() => Object.fromEntries(GARMENTS.map((g) => [g, renderMockup(switchGarment(DEFAULT_SPEC, g), { side: 'front', idPrefix: `tpl-${g}` })])) as Record<Garment, string>, [])
+const EXAMPLES = ['A boxy tee with a paisley all-over print', 'An oversized hoodie in sage green', 'A camp-collar shirt in a gingham check', 'Wide-leg trousers in navy twill']
+
+const GARMENT_WORDS: [RegExp, Garment][] = [
+  [/hood(ie|y)|sweatshirt|pullover/i, 'hoodie'],
+  [/shirt\b(?<!t-shirt|tshirt|tee shirt)|blouse|button[- ]?(up|down)|oxford|camp collar|camp-collar/i, 'shirt'],
+  [/trouser|pant|chino|jean|slack/i, 'trousers'],
+]
+const garmentFor = (text: string): Garment => GARMENT_WORDS.find(([re]) => re.test(text))?.[1] ?? 'tshirt'
+
+function Home(props: { ready: boolean; designs: SavedDesign[]; onCreate: (spec: GarmentSpec, prompt?: string) => void; onOpen: (d: SavedDesign) => void; onDelete: (d: SavedDesign) => void }) {
+  const [draft, setDraft] = useState('')
+  const [filter, setFilter] = useState<Garment | 'all'>('all')
+  const thumbs = useMemo(() => Object.fromEntries(SILHOUETTES.map((s) => [s.id, renderMockup(specFromSilhouette(s), { side: 'front', idPrefix: `hs-${s.id}` })])), [])
+  const shown = filter === 'all' ? SILHOUETTES.filter((s, i, all) => all.findIndex((x) => x.garment === s.garment) + 4 > i) : SILHOUETTES.filter((s) => s.garment === filter)
+  const start = (text: string) => {
+    const t = text.trim()
+    if (!t) return
+    props.onCreate(switchGarment(DEFAULT_SPEC, garmentFor(t)), t)
+  }
+  const pick = (s: Silhouette) => props.onCreate(specFromSilhouette(s))
   return (
-    <div className="page">
+    <div className="page home">
       <header className="topbar">
         <Brand />
       </header>
-      <main className="container">
-        <h1 className="page-title">Designs</h1>
-
-        <section aria-labelledby="new-title">
-          <h2 id="new-title" className="section-title">
-            Start a new design
-          </h2>
-          <div className="template-grid">
-            {GARMENTS.map((g) => (
-              <button key={g} type="button" className="template" onClick={() => props.onCreate(g)}>
-                <Svg className="template-art" markup={templates[g]} label="" />
-                <span className="template-name">{GARMENT_LABELS[g]}</span>
+      <main className="home-main">
+        <section className="home-hero" aria-labelledby="hero-title">
+          <h1 id="hero-title" className="home-title">
+            What would you like to make?
+          </h1>
+          <form
+            className="home-ask"
+            onSubmit={(e) => {
+              e.preventDefault()
+              start(draft)
+            }}
+          >
+            <label htmlFor="home-prompt" className="sr-only">
+              Describe a garment
+            </label>
+            <textarea
+              id="home-prompt"
+              rows={2}
+              value={draft}
+              placeholder="Describe a garment, or pick a silhouette below"
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  start(draft)
+                }
+              }}
+            />
+            <button type="submit" className="send" disabled={!draft.trim()} aria-label="Start this design" title="Start (Enter)">
+              {ICONS.send}
+            </button>
+          </form>
+          <div className="home-examples">
+            {EXAMPLES.map((x) => (
+              <button key={x} type="button" className="chip" onClick={() => start(x)}>
+                {x}
               </button>
             ))}
           </div>
         </section>
 
-        <section aria-labelledby="recent-title">
-          <h2 id="recent-title" className="section-title">
-            Recent {props.ready && props.designs.length ? <span className="muted">{props.designs.length}</span> : null}
-          </h2>
-          {props.ready && props.designs.length ? (
-            <ul className="design-list">
+        <section className="home-section" aria-labelledby="sil-title">
+          <div className="home-section-head">
+            <h2 id="sil-title" className="home-h2">
+              Start from a silhouette
+            </h2>
+            <div className="garment-tabs" role="tablist" aria-label="Garment">
+              {(['all', ...GARMENTS] as const).map((g) => (
+                <button key={g} type="button" role="tab" aria-selected={filter === g} className={filter === g ? 'on' : ''} onClick={() => setFilter(g)}>
+                  {g === 'all' ? 'All' : GARMENT_LABELS[g]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="home-grid">
+            {shown.map((s) => (
+              <button key={s.id} type="button" className="home-card" onClick={() => pick(s)}>
+                <Svg className="home-card-art" markup={thumbs[s.id]} label="" />
+                <span className="home-card-name">{s.name}</span>
+                <span className="home-card-blurb">{s.blurb}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {props.ready && props.designs.length ? (
+          <section className="home-section" aria-labelledby="recent-title">
+            <div className="home-section-head">
+              <h2 id="recent-title" className="home-h2">
+                Your designs <span className="muted">{props.designs.length}</span>
+              </h2>
+            </div>
+            <div className="home-grid">
               {props.designs.map((d) => (
-                <li key={d.id} className="design-row">
-                  <button type="button" className="design-open" onClick={() => props.onOpen(d)}>
-                    <Svg className="design-thumb" markup={renderMockup(d.spec, { side: 'front', idPrefix: `d-${d.id}` })} label="" />
-                    <span className="design-name">{d.name}</span>
-                    <span className="design-meta">{GARMENT_LABELS[d.spec.garment]}</span>
-                    <span className="design-meta">Edited {new Date(d.updatedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
+                <div key={d.id} className="home-card mine">
+                  <button type="button" className="home-card-open" onClick={() => props.onOpen(d)}>
+                    <Svg className="home-card-art" markup={renderMockup(d.spec, { side: 'front', idPrefix: `d-${d.id}` })} label="" />
+                    <span className="home-card-name">{d.name}</span>
+                    <span className="home-card-blurb">
+                      {GARMENT_LABELS[d.spec.garment]} · edited {new Date(d.updatedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+                    </span>
                   </button>
-                  <button type="button" className="btn-icon danger" aria-label={`Delete ${d.name}`} title="Delete" onClick={() => props.onDelete(d)}>
+                  <button type="button" className="btn-icon small danger home-card-del" aria-label={`Delete ${d.name}`} title="Delete" onClick={() => props.onDelete(d)}>
                     {ICONS.trash}
                   </button>
-                </li>
+                </div>
               ))}
-            </ul>
-          ) : (
-            <p className="blank">{props.ready ? 'No designs yet. Pick a garment above to start one.' : ''}</p>
-          )}
-        </section>
+            </div>
+          </section>
+        ) : null}
       </main>
     </div>
   )
 }
 
-function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; onHome: () => void; onToast: (s: string) => void }) {
+function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d: SavedDesign) => void; onHome: () => void; onToast: (s: string) => void }) {
   const [spec, setSpecRaw] = useState<GarmentSpec>(props.design.spec)
   const [past, setPast] = useState<GarmentSpec[]>([])
   const [future, setFuture] = useState<GarmentSpec[]>([])
   const [tab, setTab] = useState<Tab>('3d')
   const [leftTab, setLeftTab] = useState<'design' | 'pieces'>('design')
   const [leftOpen, setLeftOpen] = useState(true)
-  const [leftW, setLeftW] = useState(300)
+  const [leftW, setLeftW] = useState(340)
   const [designCmd, setDesignCmd] = useState<DesignCommand>({ kind: 'fit', n: 0 })
   const [zoomDesign, setZoomDesign] = useState(100)
   const [fillOpen, setFillOpen] = useState(false)
@@ -223,7 +294,7 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
   const [drafting, setDrafting] = useState(false)
   const [turntable, setTurntable] = useState(true)
   const drape = true
-  const [avatar, setAvatar] = useState(true)
+  const [avatar, setAvatar] = useState(false)
   const [drapeState, setDrapeState] = useState<DrapeState>('off')
   const drapeable = canDrape(spec)
   const [command, setCommand] = useState<ViewCommand>({ kind: 'reset', n: 0 })
@@ -234,13 +305,15 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
   const [selected, setSelected] = useState<string | null>(null)
   const [chatOpen, setChatOpen] = useState(true)
   const [chat, setChat] = useState<ChatMsg[]>([])
+  const [seed, setSeed] = useState<{ text: string; n: number }>({ text: '', n: 0 })
+  const asked = useRef(false)
   /** Set by the 3D view: returns what's on screen as a small picture, so the assistant can see it. */
   const snapshot = useRef<(() => string | null) | null>(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     const w = Number(localStorage.getItem('ctp.leftW'))
-    if (w >= 240 && w <= 520) setLeftW(w)
+    if (w >= 300 && w <= 520) setLeftW(w)
   }, [])
   const resizing = useRef<{ x: number; w: number } | null>(null)
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -250,7 +323,7 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
   const onResize = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = resizing.current
     if (!r) return
-    setLeftW(Math.round(Math.min(520, Math.max(240, r.w + e.clientX - r.x))))
+    setLeftW(Math.round(Math.min(520, Math.max(280, r.w + e.clientX - r.x))))
   }
   const endResize = () => {
     if (!resizing.current) return
@@ -390,6 +463,21 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
     return () => window.removeEventListener('keydown', onKey)
   }, [undo, redo, zoom, focusChat])
 
+  /** Open the assistant with a start on a print request, for a print the library doesn't have. */
+  function drawPrint() {
+    setChatOpen(true)
+    setFillOpen(false)
+    setSeed((x) => ({ text: 'Draw a new all-over print: ', n: x.n + 1 }))
+  }
+
+  // A design started from the home page's prompt sends that prompt once, as the first message.
+  useEffect(() => {
+    if (asked.current || !props.initialPrompt) return
+    asked.current = true
+    send(props.initialPrompt)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   async function send(text: string) {
     const turns: ChatMsg[] = [...chat, { role: 'user', content: text }]
     setChat(turns)
@@ -526,18 +614,12 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
             </div>
             <div className="panel-scroll">
               {leftTab === 'design' ? (
-                <div className="inspector">
-                  <StyleFields spec={spec} update={update} />
-                  <BodyFields spec={spec} update={update} />
-                  <FabricFields spec={spec} update={update} />
-                  <ColourFields spec={spec} update={update} />
-                  <OrderFields spec={spec} update={update} />
-                </div>
+                <Steps spec={spec} update={update} onDraw={drawPrint} onToast={props.onToast} />
               ) : (
                 <PieceList pieces={pieces} size={pieceSize} hidden={hiddenNow} selected={selectedNow} onPick={pickPiece} onToggle={toggleHidden} />
               )}
             </div>
-            <div className="resizer" role="separator" aria-orientation="vertical" aria-label="Resize the side panel" onPointerDown={startResize} onPointerMove={onResize} onPointerUp={endResize} onPointerCancel={endResize} onDoubleClick={() => setLeftW(300)} />
+            <div className="resizer" role="separator" aria-orientation="vertical" aria-label="Resize the side panel" onPointerDown={startResize} onPointerMove={onResize} onPointerUp={endResize} onPointerCancel={endResize} onDoubleClick={() => setLeftW(340)} />
           </aside>
         ) : null}
 
@@ -600,7 +682,9 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
                       {ICONS.close}
                     </button>
                   </div>
-                  <FillFields spec={spec} update={update} />
+                  <div className="fill-body">
+                    <PrintStep spec={spec} update={update} onDraw={drawPrint} onToast={props.onToast} />
+                  </div>
                 </div>
               ) : null}
               <div className="dock" role="toolbar" aria-label="Design tools">
@@ -701,7 +785,7 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
           ) : null}
         </main>
 
-        {chatOpen ? <Assistant chat={chat} busy={busy} garment={spec.garment} onSend={send} onClear={() => setChat([])} onClose={() => setChatOpen(false)} /> : null}
+        {chatOpen ? <Assistant chat={chat} busy={busy} garment={spec.garment} seed={seed} onSend={send} onClear={() => setChat([])} onClose={() => setChatOpen(false)} /> : null}
       </div>
     </div>
   )
@@ -752,8 +836,17 @@ function Changes({ changes }: { changes: SpecChanges }) {
   )
 }
 
-function Assistant(props: { chat: ChatMsg[]; busy: boolean; garment: Garment; onSend: (t: string) => void; onClear: () => void; onClose: () => void }) {
+function Assistant(props: { chat: ChatMsg[]; busy: boolean; garment: Garment; seed: { text: string; n: number }; onSend: (t: string) => void; onClear: () => void; onClose: () => void }) {
   const [draft, setDraft] = useState('')
+  useEffect(() => {
+    if (!props.seed.n) return
+    setDraft(props.seed.text)
+    requestAnimationFrame(() => {
+      const el = document.getElementById('prompt') as HTMLTextAreaElement | null
+      el?.focus()
+      el?.setSelectionRange(el.value.length, el.value.length)
+    })
+  }, [props.seed])
   const log = useRef<HTMLDivElement>(null)
   useEffect(() => {
     log.current?.scrollTo({ top: log.current.scrollHeight })

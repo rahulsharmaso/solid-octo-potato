@@ -1,4 +1,5 @@
 import type { Artwork, Motif } from '../spec/schema'
+import { isLibraryPrint, LIBRARY_INFO, libraryTile } from './library'
 
 /**
  * Repeat prints as SVG <pattern> definitions in millimetre user units.
@@ -18,7 +19,8 @@ function colours(a: Pick<Artwork, 'palette'>): string[] {
   return p
 }
 
-function tile(motif: Motif, s: number, c: string[]): { w: number; h: number; body: string } {
+function tile(motif: Motif, s: number, c: string[], palette: string[]): { w: number; h: number; body: string } {
+  if (isLibraryPrint(motif)) return libraryTile(motif, s, palette)
   const [bg, a, b, d] = c
   const rect = (fill: string, x = 0, y = 0, w = s, h = s, extra = '') =>
     `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="${fill}"${extra}/>`
@@ -104,7 +106,7 @@ export function printDefs(art: Artwork, id: string): string {
       `<pattern id="${id}" patternUnits="userSpaceOnUse" width="${n(s)}" height="${n(h)}" patternTransform="rotate(${n(rot)})"><rect width="${n(s)}" height="${n(h)}" fill="url(#${id}-g)"/></pattern>`
     )
   }
-  const t = tile(art.motif, s, c)
+  const t = tile(art.motif, s, c, art.palette)
   return `<pattern id="${id}" patternUnits="userSpaceOnUse" width="${n(t.w)}" height="${n(t.h)}" patternTransform="rotate(${n(rot)})">${t.body}</pattern>`
 }
 
@@ -127,7 +129,7 @@ export function printTile(art: Artwork): { w: number; h: number; svg: string } {
     const grad = `<linearGradient id="g" x1="0" y1="0" x2="0" y2="1">${all.map((col, i) => `<stop offset="${n(i / (all.length - 1))}" stop-color="${col}"/>`).join('')}</linearGradient>`
     return { w: s, h, svg: doc(s, h, `<rect width="${n(s)}" height="${n(h)}" fill="url(#g)"/>`, grad) }
   }
-  const t = tile(art.motif, s, c)
+  const t = tile(art.motif, s, c, art.palette)
   return { w: t.w, h: t.h, svg: doc(t.w, t.h, t.body) }
 }
 
@@ -140,6 +142,7 @@ export function placementArt(art: Artwork, id: string, x: number, y: number, w: 
 }
 
 export const MOTIF_LABELS: Record<Motif, string> = {
+  ...(Object.fromEntries(Object.entries(LIBRARY_INFO).map(([k, v]) => [k, v.label])) as Record<keyof typeof LIBRARY_INFO, string>),
   stripes: 'Stripes',
   checks: 'Checks',
   dots: 'Dots',

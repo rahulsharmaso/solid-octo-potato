@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { LIBRARY_PRINTS } from '../print/library'
 
 /**
  * Garment spec v0.2.
@@ -19,7 +20,10 @@ export const GARMENTS = ['hoodie', 'tshirt', 'shirt', 'trousers'] as const
 export const GarmentSchema = z.enum(GARMENTS)
 export type Garment = z.infer<typeof GarmentSchema>
 
-export const MOTIFS = ['stripes', 'checks', 'dots', 'camo', 'waves', 'triangles', 'leaves', 'gradient'] as const
+/** The original simple repeats. */
+export const BASIC_MOTIFS = ['stripes', 'checks', 'dots', 'camo', 'waves', 'triangles', 'leaves', 'gradient'] as const
+/** Every repeat print: the simple ones plus the print library. */
+export const MOTIFS = [...BASIC_MOTIFS, ...LIBRARY_PRINTS] as const
 export const MotifSchema = z.enum(MOTIFS)
 export type Motif = z.infer<typeof MotifSchema>
 
