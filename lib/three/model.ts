@@ -243,9 +243,10 @@ function topModel(spec: GarmentSpec, b: Body): GarmentModel {
   parts.push(splitRows('torso', torsoRows, Math.max(0, bandRows), neckFrom, 'shell')!)
   if (neckFrom < torsoRows.length - 1) parts.push(splitRows('neckband', torsoRows, neckFrom, torsoRows.length - 1, 'trim')!)
 
-  // Sleeves.
+  // Sleeves. The top line leaves the shoulder along its slope and bends down to the
+  // arm's hang, so the cap grows out of the yoke instead of sitting on it like a pad.
   const short = g !== 'hoodie' && spec.sleeve === 'short'
-  const alpha = ((short ? 38 : spec.fit === 'oversized' ? 22 : 17) * Math.PI) / 180
+  const alpha = ((short ? 34 : spec.fit === 'oversized' ? 17 : 12) * Math.PI) / 180
   const dropExtra = sx - s2s / 2
   const sleeveLen = short ? (g === 'shirt' ? 240 : 210) + (spec.fit === 'oversized' ? 40 : 0) : (b.shoulderToWrist ?? 630) + 15 - dropExtra * 0.8
   const bicepC = (b.biceps ?? 350) + 80 + ease * 0.35
@@ -254,23 +255,30 @@ function topModel(spec: GarmentSpec, b: Body): GarmentModel {
   const endC = short ? bicepC * 0.92 : g === 'hoodie' ? wrist + 50 : g === 'shirt' ? wrist + (spec.details.shirt.cuff === 'french' ? 110 : 90) : wrist + 70
   const rEnd = endC / TAU
   const cuffH = short ? 0 : g === 'hoodie' ? RIB[spec.details.hoodie.ribbing] : g === 'shirt' ? 62 : 0
+  const theta0 = Math.PI / 2 - slope
+  const bend = short ? 90 : 140
+  const sIn = 80
+  const thetaAt = (s: number) => (s <= 0 ? theta0 : lerp(theta0, alpha, smooth(0, bend, s)))
   for (const side of [1, -1]) {
-    const d = norm([side * Math.sin(alpha), -Math.cos(alpha), 0.05])
-    const e1 = norm([side * Math.cos(alpha), Math.sin(alpha), 0])
-    let e2 = norm(cross(d, e1))
-    if (e2[2] < 0) e2 = mul(e2, -1)
-    const tip: Vec3 = [side * (sx + 6), yTip, 0]
-    // The sleeve starts inside the shoulder with a narrow cap, so it grows out of the
-    // yoke instead of sitting on it like a cuff.
-    const p0 = sub(sub(tip, mul(e1, r0 * 0.92)), mul(d, 46))
-    const M = 30
-    const rows: Vec3[][] = []
+    const tip: Vec3 = [side * sx, yTip, 0]
+    const dirAt = (s: number): Vec3 => [side * Math.sin(thetaAt(s)), -Math.cos(thetaAt(s)), 0]
+    const upAt = (s: number): Vec3 => [side * Math.cos(thetaAt(s)), Math.sin(thetaAt(s)), 0]
+    // The top line, stepped along its length.
+    const topAt = (s: number): Vec3 => {
+      if (s <= 0) return add(tip, mul(dirAt(0), s))
+      let p = tip
+      const n = Math.max(1, Math.ceil(s / 3))
+      for (let i = 0; i < n; i++) p = add(p, mul(dirAt(((i + 0.5) / n) * s), s / n))
+      return p
+    }
     const shellEnd = 1 - cuffH / sleeveLen
-    const ts = [...Array.from({ length: M + 1 }, (_, i) => (i / M) * shellEnd), ...(cuffH ? [shellEnd + (1 - shellEnd) * 0.5, 1] : [])]
-    for (const t of ts) {
-      const c = add(add(p0, mul(d, sleeveLen * t)), [0, 0, 28 * t * t])
+    const M = 34
+    const ss = [-sIn, -sIn * 0.6, -sIn * 0.3, 0, ...Array.from({ length: M }, (_, i) => ((i + 1) / M) * shellEnd * sleeveLen), ...(cuffH ? [sleeveLen * (shellEnd + (1 - shellEnd) * 0.5), sleeveLen] : [])]
+    const rows: Vec3[][] = []
+    for (const s of ss) {
+      const t = Math.max(0, s / sleeveLen)
       let r = rEnd + (r0 - rEnd) * Math.pow(1 - Math.min(t, shellEnd) / shellEnd, 1.3)
-      r *= lerp(0.5, 1, smooth(0, 46 / sleeveLen + 0.06, t))
+      r *= lerp(0.5, 1, smooth(-sIn, 30, s))
       if (cuffH) {
         const rc = rEnd
         if (t > shellEnd) r = rc
@@ -280,10 +288,15 @@ function topModel(spec: GarmentSpec, b: Body): GarmentModel {
           r = lerp(r, rc * 1.04, smooth(shellEnd - 0.03, shellEnd, t))
         }
       }
+      const up = upAt(s)
+      // Tuck the top line just under the shoulder while it is inside the body.
+      const top = sub(topAt(s), mul(up, 5 * (1 - smooth(0, 45, s))))
+      const c = add(sub(top, mul(up, r)), [0, 0, 28 * t * t])
+      const depth = lerp(0.62, 0.9, smooth(-20, 110, s))
       rows.push(
         Array.from({ length: 48 }, (_, j) => {
           const f = Math.PI + (j / 48) * TAU
-          return add(c, add(mul(e1, r * Math.cos(f)), mul(e2, r * 0.9 * Math.sin(f))))
+          return add(c, [up[0] * r * Math.cos(f), up[1] * r * Math.cos(f), r * depth * Math.sin(f)])
         }),
       )
     }
@@ -292,47 +305,63 @@ function topModel(spec: GarmentSpec, b: Body): GarmentModel {
     if (cuffH) parts.push(splitRows(side > 0 ? 'cuff-left' : 'cuff-right', rows, shellRows, rows.length - 1, 'trim')!)
   }
 
-  const torsoTargets = ['torso', 'hem', 'neckband']
+  const torsoTargets = ['torso', 'hem', 'neckband', 'pocket']
   const chestZ = aA * k
 
   if (g === 'hoodie') {
     const h = spec.details.hoodie
-    // Hood: an open shell behind the neck, tilted back a little.
+    // Hood: sewn to the whole neckline, the two front edges meeting at centre front,
+    // rising over a roomy head shape with an oval opening for the face.
     const head = b.head ?? 590
-    const rx = Math.max(112, (head / TAU) * 1.3)
-    const ry = 178
-    const rz = 152
-    const centre: Vec3 = [0, L + 96, -78]
-    const tilt = (24 * Math.PI) / 180
+    const Rx = Math.max(118, (head / TAU) * 1.25)
+    const Ry = 160
+    const Rz = 162
+    const H: Vec3 = [0, L + 88, neckZ - 28]
+    const b0 = Math.asin(clamp((L + 12 - H[1]) / Ry, -0.9, 0))
+    const neckAt = (phi: number): Vec3 => {
+      const t = Math.PI / 2 - phi
+      return [an * Math.cos(t), yN(t), bn * Math.sin(t) + neckZ]
+    }
+    const onHead = (beta: number, phi: number): Vec3 => [H[0] + Rx * Math.cos(beta) * Math.sin(phi), H[1] + Ry * Math.sin(beta), H[2] + Rz * Math.cos(beta) * Math.cos(phi)]
+    const openAt = (beta: number) => {
+      // The brim comes forward over the forehead.
+      const plane = 0.42 + 0.2 * Math.max(0, Math.sin(beta))
+      const c = Math.cos(beta)
+      return c <= plane ? 0 : Math.acos(plane / c)
+    }
+    const minGap = (4 * Math.PI) / 180
+    const lower = 8
+    const upper = 32
+    const W = 64
     const rows: Vec3[][] = []
-    const P = 22
-    const W = 46
-    for (let i = 0; i <= P; i++) {
-      const psi = lerp((60 * Math.PI) / 180, (176 * Math.PI) / 180, i / P)
-      // The opening under the chin narrows toward the back so the hood meets the neck.
-      const gap = lerp(26, 4, smooth(0, 0.7, i / P))
+    for (let i = 0; i <= lower + upper; i++) {
+      const low = i <= lower
+      const v = low ? i / lower : (i - lower) / upper
+      const beta = low ? b0 : lerp(b0, Math.PI / 2 - 0.002, v)
+      const mix = low ? smooth(0, 1, v) : 1
+      const ph0 = low ? lerp(minGap, openAt(b0), smooth(0, 1, v)) : openAt(beta)
       rows.push(
         Array.from({ length: W + 1 }, (_, j) => {
-          const om = lerp(((-90 + gap) * Math.PI) / 180, ((270 - gap) * Math.PI) / 180, j / W)
-          const lx = rx * Math.sin(psi) * Math.cos(om)
-          const ly = ry * Math.sin(psi) * Math.sin(om)
-          const lz = rz * Math.cos(psi)
-          const y = ly * Math.cos(tilt) - lz * Math.sin(tilt)
-          const z = ly * Math.sin(tilt) + lz * Math.cos(tilt)
-          return [centre[0] + lx, centre[1] + y, centre[2] + z] as Vec3
+          const phi = lerp(ph0, TAU - ph0, j / W)
+          const e = onHead(beta, phi)
+          if (mix >= 1) return e
+          const n = neckAt(phi)
+          // The lower hood bags out a little between the neckline and the head.
+          const bulge = Math.sin(Math.PI * mix) * 12
+          return [lerp(n[0], e[0], mix) + Math.sin(phi) * bulge, lerp(n[1], e[1], mix), lerp(n[2], e[2], mix) + Math.cos(phi) * bulge * 0.4] as Vec3
         }),
       )
     }
     parts.push(grid('hood', 'shell', rows, false))
     if (h.drawcord) {
-      const yTop = L - frontDrop + 6
       for (const s of [1, -1]) {
-        const x = s * 36
+        const p0 = rows[3][s > 0 ? 0 : W]
+        const x = p0[0]
         const path: Vec3[] = [
-          [x, yTop, bn + neckZ - 6],
-          [x * 1.06, yTop - 50, chestZ * 0.9 + 6],
-          [x * 1.12, yTop - 160, chestZ + 9],
-          [x * 1.16, yTop - 270, chestZ + 10],
+          [x, p0[1], p0[2] + 4],
+          [x * 1.04, p0[1] - 70, chestZ * 0.92 + 6],
+          [x * 1.08, p0[1] - 180, chestZ + 9],
+          [x * 1.1, p0[1] - 290, chestZ + 10],
         ]
         parts.push(tube(`cord-${s}`, 'trim', path, 4))
         parts.push(tube(`aglet-${s}`, 'hardware', [path[3], add(path[3], [0, -32, 0])], 4.6))
@@ -342,8 +371,31 @@ function topModel(spec: GarmentSpec, b: Body): GarmentModel {
       const w = Math.min(360, C * 0.34)
       const top = w * 0.72
       const hh = 215
-      const yC = band + 22 + hh / 2
+      const y0 = band + 22
       const inset = (w - top) / 2
+      // The pocket's side openings follow the same line as its stitching.
+      const halfW = (s: number) => w / 2 - inset * (s <= 0.58 ? 0.2 * (s / 0.58) : 0.2 + 0.8 * ((s - 0.58) / 0.42))
+      const pRows: Vec3[][] = []
+      const PR = 18
+      const PC = 32
+      for (let i = 0; i <= PR; i++) {
+        const s = i / PR
+        const y = y0 + hh * s
+        const a = circAt(y) / per
+        const hw = halfW(s)
+        pRows.push(
+          Array.from({ length: PC + 1 }, (_, j) => {
+            const u = lerp(-1, 1, j / PC)
+            const x = u * hw
+            const z = a * k * Math.sqrt(Math.max(0, 1 - (x / a) ** 2))
+            // Standing off the body a little more at the open sides.
+            const lift = 3 + 5 * smooth(0.7, 1, Math.abs(u)) * (1 - smooth(0.85, 1, s))
+            return [x, y, z + lift] as Vec3
+          }),
+        )
+      }
+      parts.push(grid('pocket', 'shell', pRows, false))
+      const yC = y0 + hh / 2
       decals.push({
         kind: 'stitch',
         side: 'front',

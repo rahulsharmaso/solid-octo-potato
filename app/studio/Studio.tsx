@@ -2,20 +2,21 @@
 
 import dynamic from 'next/dynamic'
 import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { renderMockup } from '@/lib/mockup'
+import fabrics from '@/data/fabrics.json'
+import { COLOR_HEX, colourHex, renderMockup } from '@/lib/mockup'
 import type { PatternPreview } from '@/lib/service'
-import { DEFAULT_SPEC, GARMENT_LABELS, GARMENTS, type Garment, type GarmentSpec, type Size, switchGarment } from '@/lib/spec/schema'
+import { DEFAULT_SPEC, GARMENT_LABELS, GARMENTS, type Garment, type GarmentSpec, type Size, switchGarment, totalQuantity } from '@/lib/spec/schema'
 import { ExportMenu, Measurements } from './files'
 import { loadCurrent, loadDesigns, newId, type SavedDesign, saveDesigns } from './library'
-import { FitPanel, GarmentPanel, MaterialPanel, PrintPanel, ShapePanel, SizesPanel } from './panels'
+import { FitPanel, GarmentPanel, MaterialPanel, PrintPanel, ShapePanel, SizesPanel, shortName } from './panels'
 import { Svg } from './ui'
 import type { ViewCommand } from './Viewer3D'
 
 const Viewer3D = dynamic(() => import('./Viewer3D'), { ssr: false, loading: () => <div className="viewer" /> })
 
-type Tool = 'garment' | 'shape' | 'material' | 'print' | 'fit' | 'sizes'
-type Mode = '3d' | 'pattern'
-type Sheet = Size | 'nest' | 'print' | 'measure'
+type Section = 'garment' | 'shape' | 'material' | 'print' | 'fit' | 'sizes'
+type Tab = '3d' | 'pattern' | 'measurements'
+type Sheet = Size | 'nest' | 'print'
 interface ChatMsg {
   role: 'user' | 'assistant'
   content: string
@@ -27,14 +28,56 @@ const I = (d: string) => (
   </svg>
 )
 
-const TOOLS: { id: Tool; label: string; key: string; icon: ReactNode }[] = [
-  { id: 'garment', label: 'Garment', key: '1', icon: I('M7.5 3L3 5.2l1.6 3.6 1.9-.7V17h7V8.1l1.9.7L17 5.2 12.5 3c-.3 1.3-1.3 2-2.5 2s-2.2-.7-2.5-2z') },
-  { id: 'shape', label: 'Shape', key: '2', icon: I('M3 16C5 6 15 6 17 16M3 16h3M14 16h3M10 4v2') },
-  { id: 'material', label: 'Fabric and colour', key: '3', icon: I('M10 3a7 7 0 100 14 7 7 0 000-14zM10 3v14M10 7h6M10 11h6.8M10 15h4.5') },
-  { id: 'print', label: 'Print', key: '4', icon: I('M3.5 3.5h13v13h-13zM3.5 10h13M10 3.5v13M6.5 6.5l0 0M13.5 13.5l0 0') },
-  { id: 'fit', label: 'Fit', key: '5', icon: I('M3 13.5L13.5 3 17 6.5 6.5 17zM6 10.5l1.8 1.8M8.5 8l1.8 1.8M11 5.5l1.8 1.8') },
-  { id: 'sizes', label: 'Sizes', key: '6', icon: I('M4 5h12M4 10h12M4 15h7M14 15h2') },
+const ICONS = {
+  home: I('M3 9.5L10 3.5l7 6M5 8v8.5h3.8v-5h2.4v5H15V8'),
+  undo: I('M7 5L3 9l4 4M3 9h9a4.5 4.5 0 010 9h-2'),
+  redo: I('M13 5l4 4-4 4M17 9H8a4.5 4.5 0 000 9h2'),
+  chevron: I('M7.5 5l5 5-5 5'),
+  cube: I('M10 2.5l6.5 3.7v7.6L10 17.5l-6.5-3.7V6.2zM3.5 6.2L10 10l6.5-3.8M10 10v7.5'),
+  pattern: I('M4 3.5h8l4 4v9H4zM12 3.5v4h4M7 10.5h6M7 13.5h4'),
+  ruler: I('M2.5 12.5l10-10 5 5-10 10zM6 9l1.5 1.5M8.5 6.5L10 8M11 4l1.5 1.5'),
+  turn: I('M16 10a6 6 0 11-2-4.5M14 2.5v3h3'),
+  send: I('M10 16V4M5 9l5-5 5 5'),
+  trash: I('M5 6h10M8 6V4h4v2M6.5 6l.7 10h5.6l.7-10'),
+  plus: I('M10 4v12M4 10h12'),
+}
+
+const SECTIONS: { id: Section; label: string; key: string }[] = [
+  { id: 'garment', label: 'Garment', key: '1' },
+  { id: 'shape', label: 'Shape', key: '2' },
+  { id: 'material', label: 'Fabric and colour', key: '3' },
+  { id: 'print', label: 'Print', key: '4' },
+  { id: 'fit', label: 'Fit', key: '5' },
+  { id: 'sizes', label: 'Sizes', key: '6' },
 ]
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+function summary(id: Section, spec: GarmentSpec): ReactNode {
+  switch (id) {
+    case 'garment':
+      return GARMENT_LABELS[spec.garment]
+    case 'shape':
+      return `${cap(spec.fit)}, ${spec.length}`
+    case 'material': {
+      const f = fabrics.fabrics.find((x) => x.id === spec.shellFabricId)
+      return (
+        <>
+          <span className="dot-swatch" style={{ background: COLOR_HEX[spec.colors[0]] ?? colourHex(spec.colors[0]) }} aria-hidden="true" />
+          {f ? shortName(f.name) : 'Fabric'}
+        </>
+      )
+    }
+    case 'print':
+      return { none: 'None', 'sublimation-all-over': 'All-over', 'screen-print-placement': 'Placement' }[spec.print.method]
+    case 'fit': {
+      const n = Object.keys(spec.adjust).length
+      return n ? `${n} changed` : 'Standard'
+    }
+    case 'sizes':
+      return `${spec.sizes[0]}${spec.sizes.length > 1 ? `–${spec.sizes[spec.sizes.length - 1]}` : ''}, ${totalQuantity(spec)} pcs`
+  }
+}
 
 /** Older versions kept one working design; bring it into the library once. */
 function initialDesigns(): SavedDesign[] {
@@ -105,49 +148,62 @@ export function Studio() {
   )
 }
 
+function Brand() {
+  return (
+    <span className="brand">
+      <span className="brand-mark" aria-hidden="true" />
+      Chat to Pattern
+    </span>
+  )
+}
+
 function Home(props: { ready: boolean; designs: SavedDesign[]; onCreate: (g: Garment) => void; onOpen: (d: SavedDesign) => void; onDelete: (d: SavedDesign) => void }) {
   const templates = useMemo(() => Object.fromEntries(GARMENTS.map((g) => [g, renderMockup(switchGarment(DEFAULT_SPEC, g), { side: 'front', idPrefix: `tpl-${g}` })])) as Record<Garment, string>, [])
   return (
-    <div className="home">
-      <header className="bar">
-        <span className="brand">
-          <span className="brand-mark" aria-hidden="true" />
-          Chat to Pattern
-        </span>
+    <div className="page">
+      <header className="appbar">
+        <Brand />
       </header>
-      <main className="home-main">
-        <section aria-labelledby="new-title">
-          <h2 id="new-title">New design</h2>
-          <div className="tiles">
+      <main className="container">
+        <section className="box" aria-labelledby="new-title">
+          <div className="box-header">
+            <h2 id="new-title">New design</h2>
+          </div>
+          <div className="template-grid">
             {GARMENTS.map((g) => (
-              <button key={g} type="button" className="tile" onClick={() => props.onCreate(g)}>
-                <Svg className="tile-art" markup={templates[g]} label="" />
-                <span className="tile-name">{GARMENT_LABELS[g]}</span>
+              <button key={g} type="button" className="template" onClick={() => props.onCreate(g)}>
+                <Svg className="template-art" markup={templates[g]} label="" />
+                <span className="template-name">{GARMENT_LABELS[g]}</span>
               </button>
             ))}
           </div>
         </section>
-        {props.ready && props.designs.length ? (
-          <section aria-labelledby="recent-title">
-            <h2 id="recent-title">Recent</h2>
-            <div className="tiles">
+
+        <section className="box" aria-labelledby="recent-title">
+          <div className="box-header">
+            <h2 id="recent-title">Your designs</h2>
+            {props.ready ? <span className="counter">{props.designs.length}</span> : null}
+          </div>
+          {props.ready && props.designs.length ? (
+            <ul className="design-list">
               {props.designs.map((d) => (
-                <div key={d.id} className="tile card">
-                  <button type="button" className="tile-open" onClick={() => props.onOpen(d)}>
-                    <Svg className="tile-art" markup={renderMockup(d.spec, { side: 'front', idPrefix: `d-${d.id}` })} label="" />
-                    <span className="tile-name">{d.name}</span>
-                    <span className="tile-meta">
-                      {GARMENT_LABELS[d.spec.garment]} · {new Date(d.updatedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
-                    </span>
+                <li key={d.id} className="design-row">
+                  <button type="button" className="design-open" onClick={() => props.onOpen(d)}>
+                    <Svg className="design-thumb" markup={renderMockup(d.spec, { side: 'front', idPrefix: `d-${d.id}` })} label="" />
+                    <span className="design-name">{d.name}</span>
+                    <span className="design-meta">{GARMENT_LABELS[d.spec.garment]}</span>
+                    <span className="design-meta">Edited {new Date(d.updatedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
                   </button>
-                  <button type="button" className="tile-delete" aria-label={`Delete ${d.name}`} title="Delete" onClick={() => props.onDelete(d)}>
-                    {I('M5 6h10M8 6V4h4v2M6.5 6l.7 10h5.6l.7-10')}
+                  <button type="button" className="btn-icon danger" aria-label={`Delete ${d.name}`} title="Delete" onClick={() => props.onDelete(d)}>
+                    {ICONS.trash}
                   </button>
-                </div>
+                </li>
               ))}
-            </div>
-          </section>
-        ) : null}
+            </ul>
+          ) : (
+            <p className="blank">{props.ready ? 'No designs yet. Pick a garment above to start one.' : ''}</p>
+          )}
+        </section>
       </main>
     </div>
   )
@@ -157,15 +213,14 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
   const [spec, setSpecRaw] = useState<GarmentSpec>(props.design.spec)
   const [past, setPast] = useState<GarmentSpec[]>([])
   const [future, setFuture] = useState<GarmentSpec[]>([])
-  const [mode, setMode] = useState<Mode>('3d')
-  const [tool, setTool] = useState<Tool | null>(null)
+  const [tab, setTab] = useState<Tab>('3d')
+  const [section, setSection] = useState<Section | null>('garment')
   const [sheet, setSheet] = useState<Sheet>('M')
   const [preview, setPreview] = useState<PatternPreview | null>(null)
   const [drafting, setDrafting] = useState(false)
   const [turntable, setTurntable] = useState(true)
   const [command, setCommand] = useState<ViewCommand>({ kind: 'reset', n: 0 })
   const [chat, setChat] = useState<ChatMsg[]>([])
-  const [reply, setReply] = useState('')
   const [busy, setBusy] = useState(false)
 
   const specRef = useRef(spec)
@@ -202,7 +257,7 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
     setSpecRaw(next)
   }, [future])
 
-  // Save as you go, like a design tool.
+  // Save as you go.
   const { onSave } = props
   const id = props.design.id
   const opened = props.design.spec
@@ -233,7 +288,7 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
   }, [spec])
 
   useEffect(() => {
-    if (sheet === 'nest' || sheet === 'measure') return
+    if (sheet === 'nest') return
     if (sheet === 'print' && spec.print.method !== 'none') return
     if (sheet !== 'print' && spec.sizes.includes(sheet)) return
     setSheet(spec.sizes[Math.floor(spec.sizes.length / 2)])
@@ -252,10 +307,8 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
         return
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return
-      if (e.key === 'Escape') setTool(null)
-      const t = TOOLS.find((x) => x.key === e.key)
-      if (t) setTool((cur) => (cur === t.id ? null : t.id))
-      if (e.key.toLowerCase() === 'p') setMode((m) => (m === '3d' ? 'pattern' : '3d'))
+      const t = SECTIONS.find((x) => x.key === e.key)
+      if (t) setSection((cur) => (cur === t.id ? null : t.id))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -265,19 +318,17 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
     const turns: ChatMsg[] = [...chat, { role: 'user', content: text }]
     setChat(turns)
     setBusy(true)
-    setReply('')
     try {
       const res = await fetch('/api/design', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: turns.slice(-20), spec: specRef.current }) })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error ?? 'Request failed')
       setChat([...turns, { role: 'assistant', content: data.reply }])
-      setReply(data.reply)
       if (data.spec) {
         lastEdit.current = 0
         update(() => data.spec)
       }
     } catch (e) {
-      setReply(`That didn't go through: ${(e as Error).message}`)
+      setChat([...turns, { role: 'assistant', content: `That didn't go through: ${(e as Error).message}` }])
     } finally {
       setBusy(false)
     }
@@ -290,147 +341,190 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
 
   const current = preview?.sizes?.find((s) => s.size === sheet)
   const errors = preview?.issues?.filter((i) => i.level === 'error') ?? []
-  const toolMeta = TOOLS.find((t) => t.id === tool)
+  const pieceCount = preview?.sizes?.[0]?.pieceCount
+
+  const TABS: { id: Tab; label: string; icon: ReactNode; count?: number }[] = [
+    { id: '3d', label: '3D view', icon: ICONS.cube },
+    { id: 'pattern', label: 'Pattern', icon: ICONS.pattern, count: pieceCount },
+    { id: 'measurements', label: 'Measurements', icon: ICONS.ruler },
+  ]
 
   return (
     <div className="editor">
-      <header className="bar">
-        <div className="bar-left">
-          <button type="button" className="icon" onClick={props.onHome} aria-label="All designs" title="All designs">
-            {I('M3.5 3.5h5v5h-5zM11.5 3.5h5v5h-5zM3.5 11.5h5v5h-5zM11.5 11.5h5v5h-5z')}
+      <header className="appbar">
+        <button type="button" className="btn-icon" onClick={props.onHome} aria-label="All designs" title="All designs">
+          {ICONS.home}
+        </button>
+        <nav className="crumbs" aria-label="Breadcrumb">
+          <button type="button" className="crumb-link" onClick={props.onHome}>
+            Designs
           </button>
-          <label className="name">
+          <span className="crumb-sep" aria-hidden="true">
+            /
+          </span>
+          <label className="crumb-name">
             <span className="sr-only">Design name</span>
-            <input value={spec.styleName} maxLength={60} spellCheck={false} onChange={(e) => {
-              const v = e.target.value || 'Untitled'
-              update((s) => ({ ...s, styleName: v }))
-            }} />
+            <input
+              value={spec.styleName}
+              maxLength={60}
+              spellCheck={false}
+              onChange={(e) => {
+                const v = e.target.value || 'Untitled'
+                update((s) => ({ ...s, styleName: v }))
+              }}
+            />
           </label>
-        </div>
-        <div className="modes" role="radiogroup" aria-label="View">
-          {(
-            [
-              ['3d', '3D'],
-              ['pattern', 'Pattern'],
-            ] as const
-          ).map(([m, label]) => (
-            <button key={m} type="button" role="radio" aria-checked={mode === m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>
-              {label}
+        </nav>
+        <div className="appbar-end">
+          <div className="btn-group" role="group" aria-label="History">
+            <button type="button" className="btn" onClick={undo} disabled={!past.length} aria-label="Undo" title="Undo">
+              {ICONS.undo}
             </button>
-          ))}
-        </div>
-        <div className="bar-right">
-          <button type="button" className="icon" onClick={undo} disabled={!past.length} aria-label="Undo" title="Undo">
-            {I('M7 5L3 9l4 4M3 9h9a4.5 4.5 0 010 9h-2')}
-          </button>
-          <button type="button" className="icon" onClick={redo} disabled={!future.length} aria-label="Redo" title="Redo">
-            {I('M13 5l4 4-4 4M17 9H8a4.5 4.5 0 000 9h2')}
-          </button>
+            <button type="button" className="btn" onClick={redo} disabled={!future.length} aria-label="Redo" title="Redo">
+              {ICONS.redo}
+            </button>
+          </div>
           <ExportMenu spec={spec} preview={preview} onToast={props.onToast} />
         </div>
       </header>
 
-      <main className="canvas">
-        {mode === '3d' ? (
-          <div className="surface" onPointerDown={() => setTool(null)}>
-            <Viewer3D spec={spec} turntable={turntable} command={command} onUserTurn={() => setTurntable(false)} />
-          </div>
-        ) : (
-          <div className="surface pattern" onPointerDown={() => setTool(null)}>
-            <div className="pills" role="radiogroup" aria-label="Pattern view">
-              {spec.sizes.map((z) => (
-                <button key={z} type="button" role="radio" aria-checked={sheet === z} className={sheet === z ? 'on' : ''} onClick={() => setSheet(z)}>
-                  {z}
-                </button>
-              ))}
-              <span className="sep" aria-hidden="true" />
-              <button type="button" role="radio" aria-checked={sheet === 'nest'} className={sheet === 'nest' ? 'on' : ''} onClick={() => setSheet('nest')}>
-                Graded
-              </button>
-              {spec.print.method !== 'none' ? (
-                <button type="button" role="radio" aria-checked={sheet === 'print'} className={sheet === 'print' ? 'on' : ''} onClick={() => setSheet('print')}>
-                  Print
-                </button>
-              ) : null}
-              <button type="button" role="radio" aria-checked={sheet === 'measure'} className={sheet === 'measure' ? 'on' : ''} onClick={() => setSheet('measure')}>
-                Measurements
-              </button>
-            </div>
-            <div className={`paper${drafting ? ' busy' : ''}${sheet === 'measure' ? ' table' : ''}`}>
-              {errors.length ? (
-                <ul className="errors">
-                  {errors.map((e) => (
-                    <li key={e.code + e.message}>{e.message}</li>
-                  ))}
-                </ul>
-              ) : sheet === 'measure' ? (
-                <Measurements preview={preview} />
-              ) : sheet === 'nest' && preview?.nestSvg ? (
-                <Svg markup={preview.nestSvg} label="Pattern in every size, stacked" />
-              ) : sheet === 'print' && preview?.printSvg ? (
-                <Svg markup={preview.printSvg} label="Print layout" />
-              ) : current ? (
-                <Svg markup={current.svg} label={`Pattern pieces, size ${current.size}`} />
-              ) : (
-                <span className="spinner" aria-label="Drafting" />
-              )}
-            </div>
-          </div>
-        )}
-
-        <nav className="tools" aria-label="Tools">
-          {TOOLS.map((t) => (
-            <button key={t.id} type="button" className={tool === t.id ? 'on' : ''} aria-pressed={tool === t.id} aria-label={t.label} data-tip={`${t.label}  ${t.key}`} onClick={() => setTool(tool === t.id ? null : t.id)}>
+      <nav className="tabnav" aria-label="Views">
+        <div role="tablist" className="tabnav-tabs">
+          {TABS.map((t) => (
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className="tabnav-tab" onClick={() => setTab(t.id)}>
               {t.icon}
+              {t.label}
+              {t.count ? <span className="counter">{t.count}</span> : null}
             </button>
           ))}
-        </nav>
+        </div>
+      </nav>
 
-        {toolMeta ? (
-          <aside className="float" aria-label={toolMeta.label}>
-            <div className="float-head">
-              <h2>{toolMeta.label}</h2>
-              <button type="button" className="icon" aria-label="Close" onClick={() => setTool(null)}>
-                {I('M5 5l10 10M15 5L5 15')}
-              </button>
-            </div>
-            <div className="float-body">
-              {tool === 'garment' ? <GarmentPanel spec={spec} update={update} /> : null}
-              {tool === 'shape' ? <ShapePanel spec={spec} update={update} /> : null}
-              {tool === 'material' ? <MaterialPanel spec={spec} update={update} /> : null}
-              {tool === 'print' ? <PrintPanel spec={spec} update={update} /> : null}
-              {tool === 'fit' ? <FitPanel spec={spec} update={update} /> : null}
-              {tool === 'sizes' ? <SizesPanel spec={spec} update={update} /> : null}
-            </div>
-          </aside>
-        ) : null}
-
-        {mode === '3d' ? (
-          <div className="view-ctl" role="group" aria-label="Camera">
-            <button type="button" onClick={() => view('front')}>
-              Front
-            </button>
-            <button type="button" onClick={() => view('side')}>
-              Side
-            </button>
-            <button type="button" onClick={() => view('back')}>
-              Back
-            </button>
-            <span className="sep" aria-hidden="true" />
-            <button type="button" className={`icon${turntable ? ' on' : ''}`} aria-pressed={turntable} aria-label="Turntable" title="Turntable" onClick={() => setTurntable((t) => !t)}>
-              {I('M16 10a6 6 0 11-2-4.5M14 2.5v3h3')}
-            </button>
+      <div className="workspace">
+        <aside className="sidebar" aria-label="Design settings">
+          <div className="sidebar-scroll">
+            {SECTIONS.map((s) => {
+              const open = section === s.id
+              return (
+                <section key={s.id} className={`side-section${open ? ' open' : ''}`}>
+                  <h2>
+                    <button type="button" className="side-head" aria-expanded={open} aria-controls={`panel-${s.id}`} onClick={() => setSection(open ? null : s.id)}>
+                      <span className="side-chevron">{ICONS.chevron}</span>
+                      <span className="side-title">{s.label}</span>
+                      <span className="side-value">{summary(s.id, spec)}</span>
+                    </button>
+                  </h2>
+                  {open ? (
+                    <div className="side-body" id={`panel-${s.id}`}>
+                      {s.id === 'garment' ? <GarmentPanel spec={spec} update={update} /> : null}
+                      {s.id === 'shape' ? <ShapePanel spec={spec} update={update} /> : null}
+                      {s.id === 'material' ? <MaterialPanel spec={spec} update={update} /> : null}
+                      {s.id === 'print' ? <PrintPanel spec={spec} update={update} /> : null}
+                      {s.id === 'fit' ? <FitPanel spec={spec} update={update} /> : null}
+                      {s.id === 'sizes' ? <SizesPanel spec={spec} update={update} /> : null}
+                    </div>
+                  ) : null}
+                </section>
+              )
+            })}
           </div>
-        ) : null}
+          <Assistant chat={chat} busy={busy} garment={spec.garment} onSend={send} />
+        </aside>
 
-        <Prompt busy={busy} reply={reply} garment={spec.garment} onSend={send} onDismiss={() => setReply('')} />
-      </main>
+        <main className="stage">
+          {tab === '3d' ? (
+            <>
+              <div className="toolbar">
+                <div className="btn-group" role="group" aria-label="Camera">
+                  <button type="button" className="btn" onClick={() => view('front')}>
+                    Front
+                  </button>
+                  <button type="button" className="btn" onClick={() => view('side')}>
+                    Side
+                  </button>
+                  <button type="button" className="btn" onClick={() => view('back')}>
+                    Back
+                  </button>
+                </div>
+                <button type="button" className={`btn${turntable ? ' selected' : ''}`} aria-pressed={turntable} onClick={() => setTurntable((t) => !t)}>
+                  {ICONS.turn}
+                  Rotate
+                </button>
+                <span className="toolbar-note">Drag to turn, scroll to zoom</span>
+              </div>
+              <div className="stage-body viewer-wrap">
+                <Viewer3D spec={spec} turntable={turntable} command={command} onUserTurn={() => setTurntable(false)} />
+              </div>
+            </>
+          ) : null}
+
+          {tab === 'pattern' ? (
+            <>
+              <div className="toolbar">
+                <div className="btn-group" role="radiogroup" aria-label="Size">
+                  {spec.sizes.map((z) => (
+                    <button key={z} type="button" role="radio" aria-checked={sheet === z} className={`btn${sheet === z ? ' selected' : ''}`} onClick={() => setSheet(z)}>
+                      {z}
+                    </button>
+                  ))}
+                </div>
+                <div className="btn-group" role="radiogroup" aria-label="Sheet">
+                  <button type="button" role="radio" aria-checked={sheet === 'nest'} className={`btn${sheet === 'nest' ? ' selected' : ''}`} onClick={() => setSheet('nest')}>
+                    All sizes
+                  </button>
+                  {spec.print.method !== 'none' ? (
+                    <button type="button" role="radio" aria-checked={sheet === 'print'} className={`btn${sheet === 'print' ? ' selected' : ''}`} onClick={() => setSheet('print')}>
+                      Print layout
+                    </button>
+                  ) : null}
+                </div>
+                {drafting ? <span className="spinner small" aria-label="Drafting" /> : null}
+              </div>
+              <div className={`stage-body paper${drafting ? ' busy' : ''}`}>
+                {errors.length ? (
+                  <ul className="flash-list">
+                    {errors.map((e) => (
+                      <li key={e.code + e.message} className="flash error">
+                        {e.message}
+                      </li>
+                    ))}
+                  </ul>
+                ) : sheet === 'nest' && preview?.nestSvg ? (
+                  <Svg markup={preview.nestSvg} label="Pattern in every size, stacked" />
+                ) : sheet === 'print' && preview?.printSvg ? (
+                  <Svg markup={preview.printSvg} label="Print layout" />
+                ) : current ? (
+                  <Svg markup={current.svg} label={`Pattern pieces, size ${current.size}`} />
+                ) : (
+                  <span className="spinner" aria-label="Drafting" />
+                )}
+              </div>
+            </>
+          ) : null}
+
+          {tab === 'measurements' ? (
+            <div className="stage-body page-scroll">
+              <div className="box">
+                <div className="box-header">
+                  <h2>Finished garment measurements</h2>
+                  <span className="muted">cm</span>
+                </div>
+                {preview?.pom?.length ? <Measurements preview={preview} /> : <p className="blank">{errors.length ? errors[0].message : 'Drafting…'}</p>}
+              </div>
+            </div>
+          ) : null}
+        </main>
+      </div>
     </div>
   )
 }
 
-function Prompt(props: { busy: boolean; reply: string; garment: Garment; onSend: (t: string) => void; onDismiss: () => void }) {
+function Assistant(props: { chat: ChatMsg[]; busy: boolean; garment: Garment; onSend: (t: string) => void }) {
   const [draft, setDraft] = useState('')
+  const log = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    log.current?.scrollTo({ top: log.current.scrollHeight })
+  }, [props.chat, props.busy])
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const t = draft.trim()
@@ -439,26 +533,27 @@ function Prompt(props: { busy: boolean; reply: string; garment: Garment; onSend:
     setDraft('')
   }
   return (
-    <div className="prompt">
-      {props.busy || props.reply ? (
-        <div className="reply" aria-live="polite">
-          {props.busy ? <span className="spinner small" aria-label="Working" /> : <p>{props.reply}</p>}
-          {!props.busy ? (
-            <button type="button" className="icon" aria-label="Dismiss" onClick={props.onDismiss}>
-              {I('M6 6l8 8M14 6l-8 8')}
-            </button>
-          ) : null}
+    <section className="assistant" aria-label="Assistant">
+      <div className="assistant-head">Assistant</div>
+      {props.chat.length || props.busy ? (
+        <div className="assistant-log" ref={log} aria-live="polite">
+          {props.chat.slice(-6).map((m, i) => (
+            <p key={i} className={`msg ${m.role}`}>
+              {m.content}
+            </p>
+          ))}
+          {props.busy ? <span className="spinner small" aria-label="Working" /> : null}
         </div>
       ) : null}
-      <form onSubmit={submit}>
+      <form className="assistant-form" onSubmit={submit}>
         <label htmlFor="prompt" className="sr-only">
           Describe a change
         </label>
-        <input id="prompt" value={draft} autoComplete="off" placeholder={`Describe a change to the ${GARMENT_LABELS[props.garment].toLowerCase()}`} onChange={(e) => setDraft(e.target.value)} />
-        <button type="submit" className="send" disabled={props.busy || !draft.trim()} aria-label="Send">
-          {I('M10 16V4M5 9l5-5 5 5')}
+        <input id="prompt" className="input" value={draft} autoComplete="off" placeholder={`Describe a change to the ${GARMENT_LABELS[props.garment].toLowerCase()}`} onChange={(e) => setDraft(e.target.value)} />
+        <button type="submit" className="btn btn-primary" disabled={props.busy || !draft.trim()} aria-label="Send">
+          {ICONS.send}
         </button>
       </form>
-    </div>
+    </section>
   )
 }

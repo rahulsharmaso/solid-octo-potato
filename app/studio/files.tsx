@@ -64,7 +64,7 @@ export function ExportMenu({ spec, preview, onToast }: { spec: GarmentSpec; prev
 
   return (
     <div className="menu-wrap" ref={wrap}>
-      <button type="button" className="solid" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="btn btn-primary" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((o) => !o)}>
         Export
         {issues.length ? <span className={`dot${hasError ? ' error' : ''}`} aria-label={`${issues.length} issue${issues.length > 1 ? 's' : ''}`} /> : null}
       </button>

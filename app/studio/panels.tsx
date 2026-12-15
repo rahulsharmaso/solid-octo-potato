@@ -106,7 +106,7 @@ export function ShapePanel({ spec, update }: PanelProps) {
 }
 
 const COLOR_CHOICES = Object.keys(COLOR_HEX).filter((c) => c !== 'gray')
-const shortName = (name: string) => name.replace(/,\s*\d+\s*gsm$/i, '')
+export const shortName = (name: string) => name.replace(/,\s*\d+\s*gsm$/i, '')
 
 export function MaterialPanel({ spec, update }: PanelProps) {
   const shells = fabrics.fabrics.filter((f) => f.role === 'shell' && f.garments.includes(spec.garment))
