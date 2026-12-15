@@ -18,6 +18,7 @@ import PatternCanvas, { type CanvasCommand } from './PatternCanvas'
 import { Svg } from './ui'
 import type { DrapeState, ViewCommand } from './Viewer3D'
 import { canDrape } from '@/lib/drape/support'
+import { findFabric } from '@/lib/costing'
 
 const Viewer3D = dynamic(() => import('./Viewer3D'), { ssr: false, loading: () => <div className="viewer" /> })
 const DesignCanvas = dynamic(() => import('./DesignCanvas'), { ssr: false, loading: () => <div className="dc" /> })
@@ -33,6 +34,9 @@ interface ChatMsg {
   note?: string
   /** How many tries the model needed; more than one means it checked its result and fixed it. */
   passes?: number
+  /** The garment just before this reply changed it, for "Undo these". */
+  before?: GarmentSpec
+  undone?: boolean
 }
 
 const I = (d: string) => (
@@ -146,7 +150,9 @@ export function Studio() {
 function Brand(props: { onClick?: () => void }) {
   const inner = (
     <>
-      <span className="brand-mark" aria-hidden="true" />
+      <svg className="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M8 3 4 6l1.5 4L7 9.5V21h10V9.5l1.5.5L20 6l-4-3a4 4 0 0 1-8 0Z" />
+      </svg>
       <span className="brand-name">Chat to Pattern</span>
     </>
   )
@@ -210,6 +216,7 @@ function Home(props: { ready: boolean; designs: SavedDesign[]; onCreate: (spec: 
       </header>
       <main>
         <section className="home-hero" aria-labelledby="hero-title">
+          <p className="home-eyebrow">Design a garment, get the pattern</p>
           <h1 id="hero-title" className="home-title">
             What would you like to make?
           </h1>
@@ -351,6 +358,7 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
   const [avatar, setAvatar] = useState(false)
   const [drapeState, setDrapeState] = useState<DrapeState>('off')
   const drapeable = canDrape(spec)
+  const fabricName = findFabric(spec.shellFabricId)?.short ?? 'the chosen fabric'
   const [command, setCommand] = useState<ViewCommand>({ kind: 'reset', n: 0 })
   const [canvasCmd, setCanvasCmd] = useState<CanvasCommand>({ kind: 'fit', n: 0 })
   const [zoom3d, setZoom3d] = useState(100)
@@ -358,6 +366,7 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
   const [hidden, setHidden] = useState<string[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [chatOpen, setChatOpen] = useState(true)
+  const [rightTab, setRightTab] = useState<'assistant' | 'details'>('assistant')
   const [chat, setChat] = useState<ChatMsg[]>([])
   const [seed, setSeed] = useState<{ text: string; n: number }>({ text: '', n: 0 })
   const asked = useRef(false)
@@ -426,10 +435,15 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
   const id = props.design.id
   const opened = props.design.spec
   const thumb = useRef(props.design.thumb)
+  const [saved, setSaved] = useState(true)
   const openedAt = props.design.updatedAt
   useEffect(() => {
     if (spec === opened) return
-    const t = setTimeout(() => onSave({ id, name: spec.styleName, spec, updatedAt: Date.now(), thumb: thumb.current }), 500)
+    setSaved(false)
+    const t = setTimeout(() => {
+      onSave({ id, name: spec.styleName, spec, updatedAt: Date.now(), thumb: thumb.current })
+      setSaved(true)
+    }, 500)
     return () => clearTimeout(t)
   }, [spec, id, opened, onSave])
 
@@ -491,6 +505,7 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
 
   const focusChat = useCallback(() => {
     setChatOpen(true)
+    setRightTab('assistant')
     requestAnimationFrame(() => document.getElementById('prompt')?.focus())
   }, [])
 
@@ -535,6 +550,7 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
   /** Open the assistant with a start on a print request, for a print the library doesn't have. */
   function drawPrint() {
     setChatOpen(true)
+    setRightTab('assistant')
     setFillOpen(false)
     setSeed((x) => ({ text: 'Draw a new all-over print: ', n: x.n + 1 }))
   }
@@ -557,7 +573,8 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
       const data = await res.json()
       if (!res.ok) throw new Error(data.error ?? 'Request failed')
       const notes = [data.source === 'rules' || data.note ? data.note : '', data.searched?.length ? `Searched the web for: ${data.searched.join('; ')}.` : ''].filter(Boolean).join(' ')
-      setChat([...turns, { role: 'assistant', content: data.reply, changes: data.changes, note: notes || undefined, passes: data.passes }])
+      const before = data.spec && data.changes?.visible?.length ? specRef.current : undefined
+      setChat([...turns, { role: 'assistant', content: data.reply, changes: data.changes, note: notes || undefined, passes: data.passes, before }])
       if (data.spec) {
         // New artwork from the image model comes on a white ground: clear it so only the print shows.
         const known = new Set(specRef.current.graphics.map((g) => g.id))
@@ -579,8 +596,20 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
     }
   }
 
+  /** Put the garment back as it was before one reply, as a single step that can itself be undone. */
+  const undoReply = (i: number) => {
+    const m = chat[i]
+    if (!m?.before) return
+    const back = m.before
+    lastEdit.current = 0
+    update(() => back)
+    setChat((c) => c.map((x, j) => (j === i ? { ...x, undone: true } : x)))
+  }
+
   const pickPiece = (pid: string) => {
     setSelected(pid)
+    setChatOpen(true)
+    setRightTab('details')
     setHidden((h) => h.filter((x) => x !== pid))
     setTab('pattern')
     if (shownSheet === 'nest' || shownSheet === 'print') setSheet(pieceSize)
@@ -620,15 +649,7 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
           <button type="button" className={`btn-icon${leftOpen ? ' on' : ''}`} aria-pressed={leftOpen} onClick={() => setLeftOpen((o) => !o)} aria-label="Side panel" title="Side panel (Ctrl+\\)">
             {ICONS.sidebar}
           </button>
-          <span className="slash" aria-hidden="true">
-            /
-          </span>
-          <button type="button" className="crumb" onClick={props.onHome}>
-            Designs
-          </button>
-          <span className="slash" aria-hidden="true">
-            /
-          </span>
+          <span className="topbar-sep" aria-hidden="true" />
           <label className="name-field">
             <span className="sr-only">Design name</span>
             <input
@@ -641,12 +662,14 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
               }}
             />
           </label>
+          <span className="save-state" role="status">
+            {saved ? 'Saved' : 'Saving…'}
+          </span>
         </div>
 
         <div className="switch" role="tablist" aria-label="View">
           {VIEWS.map((v) => (
             <button key={v.id} type="button" role="tab" aria-selected={tab === v.id} className="switch-btn" onClick={() => setTab(v.id)}>
-              {v.icon}
               <span>{v.label}</span>
             </button>
           ))}
@@ -660,7 +683,7 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
             {ICONS.redo}
           </button>
           <span className="topbar-sep" aria-hidden="true" />
-          <button type="button" className={`btn-icon${chatOpen ? ' on' : ''}`} aria-pressed={chatOpen} onClick={() => setChatOpen((o) => !o)} aria-label="Assistant" title="Assistant (/)">
+          <button type="button" className={`btn-icon${chatOpen ? ' on' : ''}`} aria-pressed={chatOpen} onClick={() => setChatOpen((o) => !o)} aria-label="Right panel" title="Assistant and details (/)">
             {ICONS.chat}
           </button>
           <ExportMenu spec={spec} preview={preview} onToast={props.onToast} />
@@ -672,7 +695,7 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
           <aside className="panel panel-left" aria-label="Garment">
             <div className="panel-tabs" role="tablist" aria-label="Panel">
               <button type="button" role="tab" aria-selected={leftTab === 'design'} className="panel-tab" onClick={() => setLeftTab('design')}>
-                Garment
+                Design
               </button>
               <button type="button" role="tab" aria-selected={leftTab === 'pieces'} className="panel-tab" onClick={() => setLeftTab('pieces')}>
                 Pieces {pieces.length ? <span className="count">{pieces.length}</span> : null}
@@ -692,17 +715,31 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
           </aside>
         ) : null}
 
-        <main className="canvas">
+        <main className={`canvas canvas-${tab}`}>
           {tab === '3d' ? (
             <>
               <div className="canvas-fill">
                 <Guard label="3D view">
                   <Viewer3D spec={spec} turntable={turntable} command={command} onUserTurn={() => setTurntable(false)} onZoom={setZoom3d} drape={drape} avatar={avatar} onDrape={setDrapeState} snapshotRef={snapshot} />
                 </Guard>
-                {drapeable && drape && drapeState === 'error' ? (
-                  <div className="drape-status warn" role="status">
-                    The drape failed for this design, so this is the rough preview.
-                  </div>
+              </div>
+              <div className="canvas-top">
+                <span className={`canvas-pill${drapeable && drapeState === 'error' ? ' warn' : ''}`} role="status">
+                  <span className="pill-dot" aria-hidden="true" />
+                  {!drapeable
+                    ? 'Preview only, this garment has no cloth drape yet'
+                    : drapeState === 'error'
+                      ? 'The drape failed, so this is the rough preview'
+                      : drapeState === 'done'
+                        ? `Draped in ${fabricName.toLowerCase()}, size ${middle}`
+                        : `Draping in ${fabricName.toLowerCase()}`}
+                </span>
+                {drapeable ? (
+                  <label className="toggle">
+                    <input type="checkbox" checked={avatar} onChange={(e) => setAvatar(e.target.checked)} />
+                    <span className="toggle-track" aria-hidden="true" />
+                    Show body
+                  </label>
                 ) : null}
               </div>
               <div className="dock" role="toolbar" aria-label="3D view">
@@ -720,16 +757,8 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
                 <span className="dock-sep" aria-hidden="true" />
                 <button type="button" className={`dock-btn${turntable ? ' on' : ''}`} aria-pressed={turntable} onClick={() => setTurntable((t) => !t)} title="Turn the garment slowly">
                   {ICONS.turn}
-                  Rotate
+                  Turn
                 </button>
-                {drapeable ? (
-                  <>
-                    <span className="dock-sep" aria-hidden="true" />
-                    <button type="button" className={`dock-btn${avatar ? ' on' : ''}`} aria-pressed={avatar} onClick={() => setAvatar((a) => !a)} title="Show or hide the avatar. The garment keeps its draped shape.">
-                      Avatar
-                    </button>
-                  </>
-                ) : null}
                 <span className="dock-sep" aria-hidden="true" />
                 {zoomControls(zoom3d)}
               </div>
@@ -791,7 +820,13 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
                   sheetKey={String(shownSheet)}
                   hidden={hiddenNow}
                   selected={selectedNow}
-                  onSelect={setSelected}
+                  onSelect={(pid) => {
+                    setSelected(pid)
+                    if (pid) {
+                      setChatOpen(true)
+                      setRightTab('details')
+                    }
+                  }}
                   command={canvasCmd}
                   onZoom={setZoom2d}
                   busy={drafting}
@@ -802,18 +837,6 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
                   <span className="spinner" aria-label="Drafting" />
                 </div>
               )}
-              {selectedPiece && shownSheet !== 'nest' && shownSheet !== 'print' ? (
-                <div className="canvas-chip" role="status">
-                  <strong>{selectedPiece.name}</strong>
-                  <span className="muted">
-                    Cut {selectedPiece.quantity}
-                    {selectedPiece.onFold ? ' on fold' : ''} · {MATERIAL[selectedPiece.material] ?? selectedPiece.material}
-                  </span>
-                  <button type="button" className="btn-icon small" onClick={() => setSelected(null)} aria-label="Clear selection" title="Clear selection (Esc)">
-                    {ICONS.close}
-                  </button>
-                </div>
-              ) : null}
               <div className="dock" role="toolbar" aria-label="Pattern view">
                 <div className="dock-group" role="radiogroup" aria-label="Size">
                   {spec.sizes.map((z) => (
@@ -854,7 +877,33 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
           ) : null}
         </main>
 
-        {chatOpen ? <Assistant chat={chat} busy={busy} garment={spec.garment} seed={seed} onSend={send} onClear={() => setChat([])} onClose={() => setChatOpen(false)} /> : null}
+        {chatOpen ? (
+          <aside className="panel panel-right" aria-label="Assistant and details">
+            <div className="panel-tabs" role="tablist" aria-label="Right panel">
+              <button type="button" role="tab" aria-selected={rightTab === 'assistant'} className="panel-tab" onClick={() => setRightTab('assistant')}>
+                Assistant
+              </button>
+              <button type="button" role="tab" aria-selected={rightTab === 'details'} className="panel-tab" onClick={() => setRightTab('details')}>
+                Details
+              </button>
+              <span className="panel-actions panel-hide">
+                {rightTab === 'assistant' ? (
+                  <button type="button" className="btn-icon small" onClick={() => setChat([])} disabled={!chat.length || busy} aria-label="Clear the conversation" title="Clear">
+                    {ICONS.trash}
+                  </button>
+                ) : null}
+                <button type="button" className="btn-icon small" onClick={() => setChatOpen(false)} aria-label="Hide the right panel" title="Hide">
+                  {ICONS.close}
+                </button>
+              </span>
+            </div>
+            {rightTab === 'assistant' ? (
+              <Assistant chat={chat} busy={busy} garment={spec.garment} seed={seed} onSend={send} onUndo={undoReply} />
+            ) : (
+              <Details spec={spec} piece={selectedPiece} size={pieceSize} hidden={selectedPiece ? hiddenNow.includes(selectedPiece.id) : false} onToggle={toggleHidden} onClear={() => setSelected(null)} onShowPattern={() => setTab('pattern')} />
+            )}
+          </aside>
+        ) : null}
       </div>
     </div>
   )
@@ -874,12 +923,14 @@ function PieceList(props: { pieces: PieceInfo[]; size: Size; hidden: string[]; s
           return (
             <li key={p.id} className={`piece-row${props.selected === p.id ? ' on' : ''}${off ? ' off' : ''}`}>
               <button type="button" className="piece-open" onClick={() => props.onPick(p.id)}>
-                <span className="piece-name">{p.name}</span>
-                <span className="piece-meta">
-                  ×{p.quantity}
-                  {p.onFold ? ' fold' : ''}
+                <span className={`piece-swatch sw-${p.material}`} aria-hidden="true" />
+                <span className="piece-text">
+                  <span className="piece-name">{p.name}</span>
+                  <span className="piece-meta">
+                    Cut {p.quantity}
+                    {p.onFold ? ' on fold' : ''} · {MATERIAL[p.material] ?? p.material}
+                  </span>
                 </span>
-                <span className={`tag tag-${p.material}`}>{MATERIAL[p.material] ?? p.material}</span>
               </button>
               <button type="button" className="btn-icon small" onClick={() => props.onToggle(p.id)} aria-pressed={!off} aria-label={off ? `Show ${p.name}` : `Hide ${p.name}`} title={off ? 'Show' : 'Hide'}>
                 {off ? ICONS.eyeOff : ICONS.eye}
@@ -892,20 +943,99 @@ function PieceList(props: { pieces: PieceInfo[]; size: Size; hidden: string[]; s
   )
 }
 
-/** The list under a reply of what really changed, so the reply can't claim more than happened. */
-function Changes({ changes }: { changes: SpecChanges }) {
+/** The card under a reply that lists what really changed, so the reply can't claim more than happened. */
+function Changes(props: { changes: SpecChanges; canUndo: boolean; undone?: boolean; onUndo: () => void }) {
+  const { changes } = props
   if (!changes.visible.length)
     return <p className="msg-changes none">{changes.notesOnly ? 'Only a note was added. Nothing on the garment changed.' : 'Nothing on the garment changed.'}</p>
+  const n = changes.visible.length
   return (
-    <ul className="msg-changes" aria-label="Changed">
-      {changes.visible.map((c) => (
-        <li key={c}>{c}</li>
-      ))}
-    </ul>
+    <div className="change-card">
+      <div className="change-head">
+        <span>{n === 1 ? '1 change' : `${n} changes`}</span>
+        {props.canUndo ? (
+          <button type="button" className="btn small-btn" onClick={props.onUndo} disabled={props.undone}>
+            {props.undone ? 'Undone' : 'Undo these'}
+          </button>
+        ) : null}
+      </div>
+      <ul className="msg-changes" aria-label="Changed">
+        {changes.visible.map((c) => (
+          <li key={c}>{c}</li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
-function Assistant(props: { chat: ChatMsg[]; busy: boolean; garment: Garment; seed: { text: string; n: number }; onSend: (t: string) => void; onClear: () => void; onClose: () => void }) {
+const MATERIAL_NOTE: Record<string, string> = {
+  shell: 'Cut from the main fabric',
+  lining: 'Cut from the lining',
+  rib: 'Cut from rib knit',
+  pocketing: 'Cut from pocketing',
+  interfacing: 'Cut from fusible interfacing',
+}
+
+/** The right panel's second tab: what a picked piece is and what you can do with it. */
+function Details(props: { spec: GarmentSpec; piece?: PieceInfo; size: Size; hidden: boolean; onToggle: (id: string) => void; onClear: () => void; onShowPattern: () => void }) {
+  const p = props.piece
+  const fabric = findFabric(props.spec.shellFabricId)
+  if (!p)
+    return (
+      <div className="details">
+        <div className="details-block">
+          <p className="details-title">{props.spec.styleName}</p>
+          <p className="muted">
+            {GARMENT_LABELS[props.spec.garment]}
+            {fabric ? `, ${fabric.short.toLowerCase()} ${fabric.gsm} gsm` : ''}
+          </p>
+        </div>
+        <dl className="details-list">
+          <dt>Sizes</dt>
+          <dd>{props.spec.sizes.join(', ')}</dd>
+          {fabric ? (
+            <>
+              <dt>Fabric</dt>
+              <dd>{fabric.composition}</dd>
+            </>
+          ) : null}
+        </dl>
+        <p className="muted">Pick a piece on the pattern sheet, or in the Pieces list, to see how to cut it.</p>
+        <button type="button" className="btn" onClick={props.onShowPattern}>
+          Open the pattern
+        </button>
+      </div>
+    )
+  return (
+    <div className="details">
+      <div className="details-block">
+        <p className="details-title">{p.name}</p>
+        <p className="muted">
+          Cut {p.quantity}
+          {p.onFold ? ' on the fold' : ''}, size {props.size}
+        </p>
+      </div>
+      <dl className="details-list">
+        <dt>Material</dt>
+        <dd>{MATERIAL[p.material] ?? p.material}</dd>
+        <dt>Cutting</dt>
+        <dd>{MATERIAL_NOTE[p.material] ?? 'Cut as marked'}</dd>
+        <dt>Grain</dt>
+        <dd>Along the grainline arrow</dd>
+      </dl>
+      <div className="details-actions">
+        <button type="button" className="btn" onClick={() => props.onToggle(p.id)}>
+          {props.hidden ? 'Show this piece' : 'Hide this piece'}
+        </button>
+        <button type="button" className="btn" onClick={props.onClear}>
+          Clear selection
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function Assistant(props: { chat: ChatMsg[]; busy: boolean; garment: Garment; seed: { text: string; n: number }; onSend: (t: string) => void; onUndo: (i: number) => void }) {
   const [draft, setDraft] = useState('')
   useEffect(() => {
     if (!props.seed.n) return
@@ -935,18 +1065,7 @@ function Assistant(props: { chat: ChatMsg[]; busy: boolean; garment: Garment; se
   }
   const empty = !props.chat.length && !props.busy
   return (
-    <aside className="panel panel-right" aria-label="Assistant">
-      <div className="panel-head">
-        <h2 className="panel-title">Assistant</h2>
-        <div className="panel-actions">
-          <button type="button" className="btn-icon small" onClick={props.onClear} disabled={!props.chat.length || props.busy} aria-label="Clear the conversation" title="Clear">
-            {ICONS.trash}
-          </button>
-          <button type="button" className="btn-icon small" onClick={props.onClose} aria-label="Close the assistant" title="Close">
-            {ICONS.close}
-          </button>
-        </div>
-      </div>
+    <>
       <div className="chat-log" ref={log} aria-live="polite">
         {empty ? (
           <div className="chat-empty">
@@ -968,7 +1087,7 @@ function Assistant(props: { chat: ChatMsg[]; busy: boolean; garment: Garment; se
             ) : (
               <div key={i} className="msg assistant">
                 <p>{m.content}</p>
-                {m.changes ? <Changes changes={m.changes} /> : null}
+                {m.changes ? <Changes changes={m.changes} canUndo={!!m.before && i === props.chat.length - 1} undone={m.undone} onUndo={() => props.onUndo(i)} /> : null}
                 {m.passes && m.passes > 1 ? <p className="msg-note">Checked the result and revised it {m.passes - 1 === 1 ? 'once' : 'twice'}.</p> : null}
                 {m.note ? <p className="msg-note">{m.note}</p> : null}
               </div>
@@ -990,6 +1109,6 @@ function Assistant(props: { chat: ChatMsg[]; busy: boolean; garment: Garment; se
           {ICONS.send}
         </button>
       </form>
-    </aside>
+    </>
   )
 }
