@@ -2302,3 +2302,45 @@ thead th:first-child {
     animation-duration: 1ms !important;
   }
 }
+
+/* Drape status, top left of the 3D view */
+.drape-status {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 14px;
+  color: var(--fg-muted);
+  background: var(--bg);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-dock);
+  pointer-events: none;
+}
+
+.drape-status.warn {
+  color: var(--attention);
+  background: var(--attention-subtle);
+}
+
+.drape-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: drape-pulse 1s ease-in-out infinite;
+}
+
+@keyframes drape-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.dock-btn:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}

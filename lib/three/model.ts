@@ -76,6 +76,8 @@ export interface GarmentModel {
   decals: Decal[]
   min: Vec3
   max: Vec3
+  /** Height prints are measured from: the neck point on tops, the waistband top on trousers */
+  top?: number
 }
 
 type Body = Record<string, number>
@@ -767,7 +769,7 @@ function topModel(spec: GarmentSpec, b: Body): GarmentModel {
     decals.push({ kind: 'art', side: back ? 'back' : 'front', targets: torsoTargets, x: back ? -x : x, y: topY - h / 2, w, h })
   }
   decals.push(...graphicDecals(spec, torsoTargets, L))
-  return finish(parts, decals)
+  return { ...finish(parts, decals), top: L }
 }
 
 function trousersModel(spec: GarmentSpec, b: Body): GarmentModel {
@@ -927,7 +929,7 @@ function trousersModel(spec: GarmentSpec, b: Body): GarmentModel {
     decals.push({ kind: 'art', side: spec.artwork.placement.area === 'back-center' ? 'back' : 'front', targets, x: aS * 0.45, y: yKnee + 120, w, h: w })
   }
   decals.push(...graphicDecals(spec, targets, L))
-  return finish(parts, decals)
+  return { ...finish(parts, decals), top: L }
 }
 
 function finish(parts: Part[], decals: Decal[]): GarmentModel {

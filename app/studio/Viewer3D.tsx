@@ -9,6 +9,7 @@ import { drawGraphic } from '@/lib/graphics'
 import { colourHex, renderMockup, shade } from '@/lib/mockup'
 import { printTile } from '@/lib/print/motifs'
 import type { GarmentSpec } from '@/lib/spec/schema'
+import { canDrape } from '@/lib/drape/support'
 import { buildGarmentModel, type Decal, type GarmentModel } from '@/lib/three/model'
 import { Svg } from './ui'
 
@@ -21,6 +22,18 @@ interface Props {
   onUserTurn?: () => void
   /** Zoom as a percentage of the framed view, reported as it changes. */
   onZoom?: (pct: number) => void
+  /** Sew the real pattern pieces on an avatar and let them settle (garments that support it). */
+  drape?: boolean
+  /** Show the avatar under a draped garment */
+  avatar?: boolean
+  onDrape?: (state: DrapeState) => void
+}
+
+export type DrapeState = 'off' | 'running' | 'done' | 'error'
+
+/** Fields that change the cut or the cloth. Colour and prints don't need a new drape. */
+function shapeKey(sp: GarmentSpec) {
+  return JSON.stringify([sp.garment, sp.sizeProfile, sp.sizes, sp.fit, sp.length, sp.sleeve, sp.details, sp.shellFabricId, sp.adjust, sp.sizeChartOverrides])
 }
 
 const AZIMUTH: Record<string, number> = { front: 0, side: Math.PI / 2, back: Math.PI, reset: 0.45 }
@@ -246,6 +259,7 @@ interface Stage {
   camera: THREE.PerspectiveCamera
   controls: OrbitControls
   garment: THREE.Group
+  avatar: THREE.Mesh | null
   ground: THREE.Mesh
   sun: THREE.DirectionalLight
   goal: number | null
@@ -317,7 +331,7 @@ export default function Viewer3D(props: Props) {
     const garment = new THREE.Group()
     scene.add(garment)
 
-    const s: Stage = { renderer, scene, camera, controls, garment, ground, sun, goal: null, radius: 2500, zoom: null }
+    const s: Stage = { renderer, scene, camera, controls, garment, avatar: null, ground, sun, goal: null, radius: 2500, zoom: null }
     stage.current = s
 
     controls.addEventListener('start', () => {
@@ -392,13 +406,91 @@ export default function Viewer3D(props: Props) {
   specRef.current = sp
   // `looks` stands in for the spec here, on purpose.
   const visual = useMemo(() => specRef.current, [looks])
-  const model = useMemo<GarmentModel | null>(() => {
+  const quick = useMemo<GarmentModel | null>(() => {
     try {
       return buildGarmentModel(visual)
     } catch {
       return null
     }
   }, [visual])
+
+  // The drape runs in a worker: pieces laid round the avatar, then sewn and settled.
+  const drapeOn = props.drape !== false && canDrape(sp)
+  const shape = shapeKey(sp)
+  const [draped, setDraped] = useState<{ key: string; model: GarmentModel; live: boolean } | null>(null)
+  const live = useRef<THREE.Mesh[]>([])
+  const worker = useRef<Worker | null>(null)
+  const jobId = useRef(0)
+  const onDrape = useRef(props.onDrape)
+  onDrape.current = props.onDrape
+  useEffect(() => {
+    if (typeof Worker === 'undefined') return
+    const w = new Worker(new URL('./drape.worker.ts', import.meta.url), { type: 'module' })
+    worker.current = w
+    w.onmessage = (e: MessageEvent) => {
+      const m = e.data
+      if (m.id !== jobId.current) return
+      const s = stage.current
+      if (m.kind === 'start') {
+        if (s) {
+          if (s.avatar) {
+            s.scene.remove(s.avatar)
+            s.avatar.geometry.dispose()
+          }
+          const g = new THREE.BufferGeometry()
+          g.setAttribute('position', new THREE.BufferAttribute(m.skin.positions, 3))
+          g.setAttribute('normal', new THREE.BufferAttribute(m.skin.normals, 3))
+          g.setIndex(new THREE.BufferAttribute(m.skin.indices, 1))
+          const avatar = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xd8d2cb, roughness: 0.75, metalness: 0 }))
+          avatar.castShadow = true
+          avatar.receiveShadow = true
+          avatar.name = 'avatar'
+          s.avatar = avatar
+          s.scene.add(avatar)
+        }
+        setDraped({ key: m.key, model: m.model, live: true })
+      } else if (m.kind === 'frame') {
+        let o = 0
+        m.sizes.forEach((n: number, i: number) => {
+          const mesh = live.current[i]
+          const attr = mesh?.geometry.getAttribute('position') as THREE.BufferAttribute | undefined
+          if (mesh && attr && attr.count === n) {
+            for (let k = 0; k < n * 3; k++) attr.array[k] = m.positions[o + k]
+            attr.needsUpdate = true
+            mesh.geometry.computeVertexNormals()
+            mesh.geometry.computeBoundingSphere()
+          }
+          o += n * 3
+        })
+      } else if (m.kind === 'done') {
+        setDraped({ key: m.key, model: m.model, live: false })
+        onDrape.current?.('done')
+      } else if (m.kind === 'error') {
+        setDraped(null)
+        onDrape.current?.('error')
+      }
+    }
+    return () => {
+      w.terminate()
+      worker.current = null
+    }
+  }, [])
+  useEffect(() => {
+    const w = worker.current
+    if (!w || !drapeOn) {
+      onDrape.current?.('off')
+      return
+    }
+    jobId.current += 1
+    w.postMessage({ id: jobId.current, key: shape, spec: specRef.current })
+    onDrape.current?.('running')
+  }, [shape, drapeOn])
+  useEffect(() => {
+    const s = stage.current
+    if (s?.avatar) s.avatar.visible = drapeOn && props.avatar !== false
+  }, [drapeOn, props.avatar, draped])
+  // Until the first drape arrives, show nothing rather than a different garment.
+  const model = drapeOn ? (draped?.model ?? null) : quick
 
   // Rebuild the garment when the design changes.
   const framed = useRef('')
@@ -447,6 +539,7 @@ export default function Viewer3D(props: Props) {
 
     const next = new THREE.Group()
     const byName = new Map<string, THREE.Mesh>()
+    const meshes: THREE.Mesh[] = []
     for (const p of model.parts) {
       const g = new THREE.BufferGeometry()
       g.setAttribute('position', new THREE.Float32BufferAttribute(p.positions, 3))
@@ -461,7 +554,9 @@ export default function Viewer3D(props: Props) {
       mesh.receiveShadow = true
       next.add(mesh)
       byName.set(p.name, mesh)
+      meshes.push(mesh)
     }
+    live.current = meshes
     next.updateMatrixWorld(true)
     // Drop the materials no part uses, so a rebuild leaks nothing.
     const used = new Set<THREE.Material>()
@@ -490,7 +585,12 @@ export default function Viewer3D(props: Props) {
     s.radius = (span / 2 / Math.tan(THREE.MathUtils.degToRad(s.camera.fov / 2))) * 1.32
     s.controls.minDistance = s.radius * 0.45
     s.controls.maxDistance = s.radius * 2.2
-    s.ground.position.set(centre.x, y0 - 4, centre.z)
+    let floor = y0
+    if (s.avatar?.visible) {
+      if (!s.avatar.geometry.boundingBox) s.avatar.geometry.computeBoundingBox()
+      floor = Math.min(y0, s.avatar.geometry.boundingBox?.min.y ?? y0)
+    }
+    s.ground.position.set(centre.x, floor - 4, centre.z)
     s.ground.scale.setScalar(Math.max(x1 - x0, z1 - z0) * 1.6)
     s.sun.position.set(centre.x + span * 0.6, y1 + span * 1.1, centre.z + span * 0.9)
     s.sun.target.position.copy(centre)

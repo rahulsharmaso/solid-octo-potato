@@ -11,7 +11,8 @@ import type { DesignCommand } from './DesignCanvas'
 import { ColourFields, FabricFields, FillFields, OrderFields, SpecSheet, StyleFields } from './panels'
 import PatternCanvas, { type CanvasCommand } from './PatternCanvas'
 import { Svg } from './ui'
-import type { ViewCommand } from './Viewer3D'
+import type { DrapeState, ViewCommand } from './Viewer3D'
+import { canDrape } from '@/lib/drape/support'
 
 const Viewer3D = dynamic(() => import('./Viewer3D'), { ssr: false, loading: () => <div className="viewer" /> })
 const DesignCanvas = dynamic(() => import('./DesignCanvas'), { ssr: false, loading: () => <div className="dc" /> })
@@ -213,6 +214,10 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
   const [preview, setPreview] = useState<PatternPreview | null>(null)
   const [drafting, setDrafting] = useState(false)
   const [turntable, setTurntable] = useState(true)
+  const [drape, setDrape] = useState(true)
+  const [avatar, setAvatar] = useState(true)
+  const [drapeState, setDrapeState] = useState<DrapeState>('off')
+  const drapeable = canDrape(spec)
   const [command, setCommand] = useState<ViewCommand>({ kind: 'reset', n: 0 })
   const [canvasCmd, setCanvasCmd] = useState<CanvasCommand>({ kind: 'fit', n: 0 })
   const [zoom3d, setZoom3d] = useState(100)
@@ -517,7 +522,18 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
           {tab === '3d' ? (
             <>
               <div className="canvas-fill">
-                <Viewer3D spec={spec} turntable={turntable} command={command} onUserTurn={() => setTurntable(false)} onZoom={setZoom3d} />
+                <Viewer3D spec={spec} turntable={turntable} command={command} onUserTurn={() => setTurntable(false)} onZoom={setZoom3d} drape={drape} avatar={avatar} onDrape={setDrapeState} />
+                {drapeable && drape && drapeState === 'running' ? (
+                  <div className="drape-status" role="status">
+                    <span className="drape-dot" aria-hidden="true" />
+                    Sewing the pieces and draping
+                  </div>
+                ) : null}
+                {drapeable && drape && drapeState === 'error' ? (
+                  <div className="drape-status warn" role="status">
+                    The drape failed for this design. Turn Drape off to see the quick model.
+                  </div>
+                ) : null}
               </div>
               <div className="dock" role="toolbar" aria-label="3D view">
                 <div className="dock-group" role="group" aria-label="Camera">
@@ -536,6 +552,17 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
                   {ICONS.turn}
                   Rotate
                 </button>
+                {drapeable ? (
+                  <>
+                    <span className="dock-sep" aria-hidden="true" />
+                    <button type="button" className={`dock-btn${drape ? ' on' : ''}`} aria-pressed={drape} onClick={() => setDrape((d) => !d)} title="Sew the real pattern pieces on an avatar and let the cloth settle">
+                      Drape
+                    </button>
+                    <button type="button" className={`dock-btn${avatar && drape ? ' on' : ''}`} aria-pressed={avatar && drape} disabled={!drape} onClick={() => setAvatar((a) => !a)} title="Show the avatar">
+                      Avatar
+                    </button>
+                  </>
+                ) : null}
                 <span className="dock-sep" aria-hidden="true" />
                 {zoomControls(zoom3d)}
               </div>

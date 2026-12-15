@@ -212,6 +212,17 @@ function stripPiece(rule: StripRule, size: Size, sa: number): Piece {
 
 /** Draft one size with the garment's FreeSewing design and convert parts into production pieces. */
 export function draftSize(spec: GarmentSpec, size: Size): SizedPattern {
+  return draftSizeWithPoints(spec, size).sized
+}
+
+/**
+ * Named points per piece (FreeSewing's own names, such as `shoulder` or `cfNeck`), in
+ * the same frame as the piece's sew line. On a piece unfolded from a half, the mirrored
+ * copy of each point is named with a `_m` suffix.
+ */
+export type Landmarks = Record<string, Record<string, Pt>>
+
+export function draftSizeWithPoints(spec: GarmentSpec, size: Size): { sized: SizedPattern; points: Landmarks } {
   const def = garmentDef(spec.garment)
   const measurements = measurementsFor(spec, size)
   const options = optionsFor(spec)
@@ -225,16 +236,28 @@ export function draftSize(spec: GarmentSpec, size: Size): SizedPattern {
   for (const w of logs?.warn ?? logs?.warning ?? []) warnings.push(`FreeSewing warning: ${String(w)}`)
 
   const pieces: Piece[] = []
+  const points: Landmarks = {}
   for (const rule of def.parts(spec)) {
     const part = parts[rule.part]
     if (!part || !part.paths?.seam) {
       warnings.push(`Part ${rule.part} missing from draft`)
       continue
     }
-    pieces.push(buildPiece(part, rule, size, spec.seamAllowanceMm))
+    const piece = buildPiece(part, rule, size, spec.seamAllowanceMm)
+    pieces.push(piece)
+    const named: Record<string, Pt> = {}
+    // An unfolded piece is symmetric about its fold line.
+    const xs = piece.sewLine.map((p) => p.x)
+    const axis = rule.fold ? (Math.min(...xs) + Math.max(...xs)) / 2 : undefined
+    for (const [k, v] of Object.entries(part.points ?? {})) {
+      if (/^__|Cp\d?$/.test(k) || typeof v?.x !== 'number') continue
+      named[k] = { x: v.x, y: v.y }
+      if (axis !== undefined) named[`${k}_m`] = mirrorX(v, axis)
+    }
+    points[rule.id] = named
   }
   for (const strip of def.strips?.(spec, parts) ?? []) pieces.push(stripPiece(strip, size, spec.seamAllowanceMm))
-  return { size, measurements, options, pieces, warnings }
+  return { sized: { size, measurements, options, pieces, warnings }, points }
 }
 
 interface FsPattern {
