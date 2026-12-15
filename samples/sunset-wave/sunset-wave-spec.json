@@ -1,0 +1,71 @@
+{
+  "schemaVersion": "0.2",
+  "garment": "tshirt",
+  "styleName": "Sunset Wave",
+  "sizeProfile": "menswear",
+  "fit": "oversized",
+  "length": "regular",
+  "sleeve": "short",
+  "details": {
+    "hoodie": {
+      "hoodLined": true,
+      "pocket": "kangaroo",
+      "ribbing": "standard",
+      "drawcord": true
+    },
+    "tshirt": {
+      "neckline": "crew"
+    },
+    "shirt": {
+      "hem": "curved",
+      "cuff": "barrel",
+      "boxPleat": false,
+      "collar": "classic"
+    },
+    "trousers": {
+      "leg": "straight",
+      "backPockets": true,
+      "waistband": "standard",
+      "beltLoops": true
+    }
+  },
+  "shellFabricId": "cotton-jersey-180",
+  "print": {
+    "method": "screen-print-placement",
+    "description": ""
+  },
+  "colors": [
+    "white",
+    "orange"
+  ],
+  "sizes": [
+    "S",
+    "M",
+    "L",
+    "XL"
+  ],
+  "quantityPerSize": {
+    "S": 13,
+    "M": 27,
+    "L": 27,
+    "XL": 13
+  },
+  "seamAllowanceMm": 10,
+  "notes": "",
+  "artwork": {
+    "source": "motif",
+    "motif": "waves",
+    "palette": [
+      "#f4f4f0",
+      "#e8742c"
+    ],
+    "scaleMm": 60,
+    "angleDeg": 0,
+    "placement": {
+      "area": "chest-center",
+      "widthMm": 240
+    }
+  },
+  "adjust": {},
+  "sizeChartOverrides": {}
+}

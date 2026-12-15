@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import { z } from 'zod'
 import { moderateText } from '../moderation'
-import { DEFAULT_SPEC, type GarmentSpec, GarmentSpecSchema } from '../spec/schema'
+import { AgentSpecSchema, DEFAULT_SPEC, type GarmentSpec, GarmentSpecSchema } from '../spec/schema'
 import { systemPrompt } from './prompt'
 import { ruleParse } from './ruleParser'
 
@@ -10,8 +10,26 @@ export const MODEL = process.env.DESIGN_MODEL || 'claude-opus-5-5'
 
 const AgentOutput = z.object({
   reply: z.string(),
-  spec: GarmentSpecSchema,
+  spec: AgentSpecSchema,
 })
+
+/** What the model sees: the spec without uploaded images or numeric pattern tweaks. */
+function agentView(spec: GarmentSpec) {
+  const { adjust: _a, sizeChartOverrides: _o, ...rest } = spec
+  const { imageDataUrl: _i, ...artwork } = spec.artwork
+  return { ...rest, artwork }
+}
+
+/** Put back what the model can't see. Pattern tweaks are reset when the garment changes. */
+export function mergeAgentSpec(current: GarmentSpec, next: z.infer<typeof AgentSpecSchema>): GarmentSpec {
+  const sameGarment = next.garment === current.garment
+  return GarmentSpecSchema.parse({
+    ...next,
+    artwork: { ...next.artwork, imageDataUrl: next.artwork.source === 'upload' ? current.artwork.imageDataUrl : undefined },
+    adjust: sameGarment ? current.adjust : {},
+    sizeChartOverrides: current.sizeChartOverrides,
+  })
+}
 
 export interface ChatTurn {
   role: 'user' | 'assistant'
@@ -55,14 +73,14 @@ export async function designFromChat(messages: ChatTurn[], current: GarmentSpec 
       output_config: { effort: 'low', format: betaZodOutputFormat(AgentOutput) },
       messages: [
         ...messages.slice(0, -1).map((m) => ({ role: m.role, content: m.content })),
-        { role: 'user', content: `CURRENT SPEC:\n${JSON.stringify(current, null, 2)}\n\nCUSTOMER:\n${lastUser}` },
+        { role: 'user', content: `CURRENT SPEC:\n${JSON.stringify(agentView(current), null, 2)}\n\nCUSTOMER:\n${lastUser}` },
       ],
     })
     if (response.stop_reason === 'refusal' || !response.parsed_output) {
       return { ...ruleParse(lastUser, current), source: 'rules', note: `Model returned no spec (stop: ${response.stop_reason}); used the keyword parser.` }
     }
     const out = response.parsed_output
-    return { spec: out.spec, reply: out.reply, source: 'llm' }
+    return { spec: mergeAgentSpec(current, out.spec), reply: out.reply, source: 'llm' }
   } catch (err) {
     if (err instanceof Anthropic.APIError) {
       return { ...ruleParse(lastUser, current), source: 'rules', note: `Claude API error ${err.status ?? ''}: ${err.message}. Used the keyword parser.` }

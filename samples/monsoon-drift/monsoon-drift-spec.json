@@ -1,15 +1,34 @@
 {
-  "schemaVersion": "0.1",
+  "schemaVersion": "0.2",
   "garment": "hoodie",
   "styleName": "Monsoon Drift",
+  "sizeProfile": "menswear",
   "fit": "oversized",
-  "bodyLength": "regular",
-  "sleeveLength": "regular",
-  "hood": {
-    "lined": true
+  "length": "regular",
+  "sleeve": "long",
+  "details": {
+    "hoodie": {
+      "hoodLined": true,
+      "pocket": "kangaroo",
+      "ribbing": "wide",
+      "drawcord": true
+    },
+    "tshirt": {
+      "neckline": "crew"
+    },
+    "shirt": {
+      "hem": "curved",
+      "cuff": "barrel",
+      "boxPleat": false,
+      "collar": "classic"
+    },
+    "trousers": {
+      "leg": "straight",
+      "backPockets": true,
+      "waistband": "standard",
+      "beltLoops": true
+    }
   },
-  "pocket": "kangaroo",
-  "ribbing": "wide",
   "shellFabricId": "poly-fleece-300",
   "print": {
     "method": "sublimation-all-over",
@@ -19,10 +38,6 @@
     "grey",
     "teal"
   ],
-  "trims": {
-    "drawcord": true,
-    "eyelets": true
-  },
   "sizes": [
     "S",
     "M",
@@ -36,5 +51,21 @@
     "XL": 17
   },
   "seamAllowanceMm": 10,
-  "notes": ""
+  "notes": "",
+  "artwork": {
+    "source": "motif",
+    "motif": "waves",
+    "palette": [
+      "#8a8d91",
+      "#1f7a7a"
+    ],
+    "scaleMm": 60,
+    "angleDeg": 0,
+    "placement": {
+      "area": "chest-center",
+      "widthMm": 240
+    }
+  },
+  "adjust": {},
+  "sizeChartOverrides": {}
 }

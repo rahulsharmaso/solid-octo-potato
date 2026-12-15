@@ -83,7 +83,7 @@
 <line class="grain" x1="995.15" y1="1403.51" x2="1000.15" y2="1391.51"/>
 <line class="grain" x1="995.15" y1="1403.51" x2="990.15" y2="1391.51"/>
 <text class="label" x="1080.03" y="1345.81" font-size="12" text-anchor="middle" font-weight="bold">Cuff rib · XL</text>
-<text class="label muted" x="1080.03" y="1360.22" font-size="8.4" text-anchor="middle">Cut 2 (1 pair, mirror) · Rib</text>
+<text class="label muted" x="1080.03" y="1360.22" font-size="8.4" text-anchor="middle">Cut 2 · Rib</text>
 </g>
 <g id="hood-center-XL">
 <polygon class="cut" points="547.62,1950.42 20,1950.42 20,1869.22 547.62,1869.22"/>

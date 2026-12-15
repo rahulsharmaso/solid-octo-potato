@@ -5,7 +5,7 @@ const nextConfig = {
   serverExternalPackages: [
     '@freesewing/core',
     '@freesewing/core-plugins',
-    '@freesewing/hugo',
+    '@freesewing/hugo', '@freesewing/simon', '@freesewing/teagan', '@freesewing/charlie', '@freesewing/titan',
     '@freesewing/brian',
     '@freesewing/library',
     '@freesewing/models',

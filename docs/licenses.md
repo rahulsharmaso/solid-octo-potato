@@ -4,7 +4,7 @@ Not legal advice. Flags are for a lawyer to confirm before launch.
 
 | Component | Use | License | Risk |
 |---|---|---|---|
-| FreeSewing (@freesewing/*) | Pattern engine, linked in | MIT | Low. Keep the notice. |
+| FreeSewing (@freesewing/*: Hugo, Teagan, Simon, Charlie, Titan, core and plugins) | Pattern engines, linked in | MIT | Low. Keep the notice. |
 | clipper-lib | Seam allowance offset | Boost Software License 1.0 | Low |
 | pdf-lib | PDF export | MIT | Low |
 | Next.js, React | Web app | MIT | Low |

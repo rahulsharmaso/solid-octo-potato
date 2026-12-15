@@ -1,0 +1,70 @@
+{
+  "schemaVersion": "0.2",
+  "garment": "trousers",
+  "styleName": "Lodhi Wide",
+  "sizeProfile": "menswear",
+  "fit": "regular",
+  "length": "regular",
+  "sleeve": "long",
+  "details": {
+    "hoodie": {
+      "hoodLined": true,
+      "pocket": "kangaroo",
+      "ribbing": "standard",
+      "drawcord": true
+    },
+    "tshirt": {
+      "neckline": "crew"
+    },
+    "shirt": {
+      "hem": "curved",
+      "cuff": "barrel",
+      "boxPleat": false,
+      "collar": "classic"
+    },
+    "trousers": {
+      "leg": "wide",
+      "backPockets": true,
+      "waistband": "standard",
+      "beltLoops": false
+    }
+  },
+  "shellFabricId": "cotton-twill-260",
+  "print": {
+    "method": "none",
+    "description": ""
+  },
+  "colors": [
+    "beige"
+  ],
+  "sizes": [
+    "S",
+    "M",
+    "L",
+    "XL"
+  ],
+  "quantityPerSize": {
+    "S": 10,
+    "M": 20,
+    "L": 20,
+    "XL": 10
+  },
+  "seamAllowanceMm": 10,
+  "notes": "",
+  "artwork": {
+    "source": "none",
+    "motif": "stripes",
+    "palette": [
+      "#1b1b1f",
+      "#f2f2ee"
+    ],
+    "scaleMm": 60,
+    "angleDeg": 0,
+    "placement": {
+      "area": "chest-center",
+      "widthMm": 240
+    }
+  },
+  "adjust": {},
+  "sizeChartOverrides": {}
+}

@@ -1,62 +1,149 @@
 import fabrics from '../../data/fabrics.json'
-import { type GarmentSpec, SIZES, type Size } from '../spec/schema'
+import { COLOR_HEX } from '../mockup'
+import { DEFAULT_FABRIC, type Garment, GARMENT_LABELS, type GarmentSpec, type Motif, SIZES, type Size, switchGarment } from '../spec/schema'
 
 /**
  * Offline fallback when no ANTHROPIC_API_KEY is set (or the API call fails).
  * Keyword rules only. Good enough for demos and tests; the LLM path handles
  * real conversation.
  */
-const COLOR_WORDS = [
-  'black', 'white', 'grey', 'gray', 'charcoal', 'navy', 'blue', 'sky blue', 'teal', 'green', 'olive', 'sage', 'red', 'maroon',
-  'burgundy', 'pink', 'purple', 'lilac', 'yellow', 'mustard', 'orange', 'rust', 'beige', 'cream', 'brown', 'khaki',
+const COLOR_WORDS = Object.keys(COLOR_HEX)
+
+const GARMENT_WORDS: [RegExp, Garment][] = [
+  [/\b(hoodie|hoody|sweatshirt|pullover)s?\b/, 'hoodie'],
+  [/\b(t-?shirt|tee|tees)\b/, 'tshirt'],
+  [/\b(trousers?|pants|chinos?|slacks)\b/, 'trousers'],
+  [/\b(shirt|button[- ]?down|button[- ]?up|hawaiian|resort shirt|camp shirt)s?\b/, 'shirt'],
 ]
+
+const MOTIF_WORDS: [RegExp, Motif][] = [
+  [/stripe|striped|pinstripe|breton/, 'stripes'],
+  [/check|plaid|gingham|tartan|madras/, 'checks'],
+  [/dots?\b|polka|spots?\b/, 'dots'],
+  [/camo|camouflage/, 'camo'],
+  [/wave|ocean|sea\b|monsoon|ripple/, 'waves'],
+  [/triangle|geometric|geo\b|aztec|zig ?zag|chevron/, 'triangles'],
+  [/leaf|leaves|tropical|palm|floral|flower|botanical|jungle/, 'leaves'],
+  [/gradient|ombre|fade|tie[- ]?dye/, 'gradient'],
+]
+
+const POLY_FABRIC: Record<Garment, string> = {
+  hoodie: 'poly-fleece-300',
+  tshirt: 'poly-jersey-160',
+  shirt: 'poly-poplin-110',
+  trousers: 'poly-twill-240',
+}
+const COTTON_FABRIC: Record<Garment, string> = {
+  hoodie: 'cotton-fleece-320',
+  tshirt: 'cotton-jersey-180',
+  shirt: 'cotton-poplin-120',
+  trousers: 'cotton-twill-260',
+}
+
+export function detectGarment(t: string): Garment | undefined {
+  // "t-shirt" contains "shirt", so the order of GARMENT_WORDS matters.
+  for (const [re, g] of GARMENT_WORDS) if (re.test(t)) return g
+  return undefined
+}
 
 export function ruleParse(text: string, current: GarmentSpec): { spec: GarmentSpec; reply: string } {
   const t = text.toLowerCase()
-  const spec: GarmentSpec = structuredClone(current)
+  let spec: GarmentSpec = structuredClone(current)
   const changed: string[] = []
   const set = <K extends keyof GarmentSpec>(k: K, v: GarmentSpec[K], label: string) => {
     if (JSON.stringify(spec[k]) !== JSON.stringify(v)) changed.push(label)
     spec[k] = v
   }
+  const detail = <G extends Garment>(g: G, patch: Partial<GarmentSpec['details'][G]>, label: string) => {
+    const next = { ...spec.details[g], ...patch }
+    if (JSON.stringify(spec.details[g]) !== JSON.stringify(next)) changed.push(label)
+    spec.details = { ...spec.details, [g]: next }
+  }
+
+  const g = detectGarment(t)
+  if (g && g !== spec.garment) {
+    spec = switchGarment(spec, g)
+    changed.push(GARMENT_LABELS[g].toLowerCase())
+  }
+  const garment = spec.garment
+
+  if (/women|womens|ladies|female/.test(t)) set('sizeProfile', 'womenswear', "women's size chart")
+  else if (/\bmen'?s\b|\bmens\b|unisex|male/.test(t)) set('sizeProfile', 'menswear', "men's / unisex size chart")
 
   if (/over\s?sized|boxy|baggy|drop[- ]shoulder/.test(t)) set('fit', 'oversized', 'oversized fit')
   else if (/relaxed|loose/.test(t)) set('fit', 'relaxed', 'relaxed fit')
-  else if (/slim|fitted|athletic|tight/.test(t)) set('fit', 'slim', 'slim fit')
+  else if (/slim|fitted|athletic|tight|skinny/.test(t)) set('fit', 'slim', 'slim fit')
   else if (/regular fit|classic fit/.test(t)) set('fit', 'regular', 'regular fit')
 
-  if (/crop/.test(t)) set('bodyLength', 'cropped', 'cropped length')
-  else if (/long(er)? (body|length)|longline|extra long|longer hoodie/.test(t)) set('bodyLength', 'long', 'long body')
+  if (/crop|ankle/.test(t)) set('length', 'cropped', 'cropped length')
+  else if (/long(er)? (body|length)|longline|extra long|full length/.test(t)) set('length', 'long', 'long length')
 
-  if (/long(er)? sleeve|extra[- ]long sleeve|stacked sleeve/.test(t)) set('sleeveLength', 'long', 'long sleeves')
+  if (garment === 'tshirt' || garment === 'shirt') {
+    if (/short[- ]sleeve|half[- ]sleeve|hawaiian|resort|camp shirt/.test(t)) set('sleeve', 'short', 'short sleeves')
+    else if (/long[- ]sleeve|full[- ]sleeve/.test(t)) set('sleeve', 'long', 'long sleeves')
+  }
 
-  if (/no (kangaroo )?pocket|without (a )?pocket|pocketless/.test(t)) set('pocket', 'none', 'no pocket')
-  else if (/kangaroo|pouch pocket|front pocket/.test(t)) set('pocket', 'kangaroo', 'kangaroo pocket')
+  if (garment === 'hoodie') {
+    if (/no (kangaroo )?pocket|without (a )?pocket|pocketless/.test(t)) detail('hoodie', { pocket: 'none' }, 'no pocket')
+    else if (/kangaroo|pouch pocket|front pocket/.test(t)) detail('hoodie', { pocket: 'kangaroo' }, 'kangaroo pocket')
+    if (/unlined|single[- ]layer hood/.test(t)) detail('hoodie', { hoodLined: false }, 'single-layer hood')
+    else if (/lined hood|double[- ]layer(ed)? hood/.test(t)) detail('hoodie', { hoodLined: true }, 'lined hood')
+    if (/(wide|thick|chunky) (rib|cuff|waistband)/.test(t)) detail('hoodie', { ribbing: 'wide' }, 'wide ribbing')
+    else if (/(narrow|thin|skinny) (rib|cuff|waistband)/.test(t)) detail('hoodie', { ribbing: 'narrow' }, 'narrow ribbing')
+    if (/no drawcord|without (a )?drawcord|no drawstring/.test(t)) detail('hoodie', { drawcord: false }, 'no drawcord')
+  }
+  if (garment === 'tshirt') {
+    if (/scoop/.test(t)) detail('tshirt', { neckline: 'scoop' }, 'scoop neck')
+    else if (/deep|v[- ]?neck/.test(t)) detail('tshirt', { neckline: 'deep' }, 'deep neck')
+    else if (/crew/.test(t)) detail('tshirt', { neckline: 'crew' }, 'crew neck')
+  }
+  if (garment === 'shirt') {
+    if (/curved hem|shirt[- ]?tail|baseball hem/.test(t)) detail('shirt', { hem: 'curved' }, 'curved hem')
+    else if (/straight hem|boxy hem|hawaiian|resort|camp/.test(t)) detail('shirt', { hem: 'straight' }, 'straight hem')
+    else if (/slit hem|side slits|slashed/.test(t)) detail('shirt', { hem: 'slashed' }, 'hem with side slits')
+    if (/french cuff|double cuff/.test(t)) detail('shirt', { cuff: 'french' }, 'French cuffs')
+    else if (/rounded cuff/.test(t)) detail('shirt', { cuff: 'rounded' }, 'rounded cuffs')
+    if (/box pleat|back pleat/.test(t)) detail('shirt', { boxPleat: true }, 'box pleat')
+    if (/wide collar|big collar|spread collar/.test(t)) detail('shirt', { collar: 'wide' }, 'wide collar')
+    else if (/narrow collar|small collar|short collar/.test(t)) detail('shirt', { collar: 'narrow' }, 'narrow collar')
+  }
+  if (garment === 'trousers') {
+    if (/wide[- ]leg|wide leg|flared|palazzo|baggy/.test(t)) detail('trousers', { leg: 'wide' }, 'wide leg')
+    else if (/slim[- ]leg|tapered|skinny/.test(t)) detail('trousers', { leg: 'slim' }, 'slim leg')
+    else if (/straight[- ]leg/.test(t)) detail('trousers', { leg: 'straight' }, 'straight leg')
+    if (/no back pockets?|without back pockets?/.test(t)) detail('trousers', { backPockets: false }, 'no back pockets')
+    if (/no belt ?loops?|beltless/.test(t)) detail('trousers', { beltLoops: false }, 'no belt loops')
+    if (/wide waistband/.test(t)) detail('trousers', { waistband: 'wide' }, 'wide waistband')
+  }
 
-  if (/unlined|single[- ]layer hood/.test(t)) set('hood', { lined: false }, 'single-layer hood')
-  else if (/lined hood|double[- ]layer(ed)? hood/.test(t)) set('hood', { lined: true }, 'lined hood')
+  if (/rayon|viscose/.test(t) && garment === 'shirt') set('shellFabricId', 'viscose-rayon-120', 'viscose rayon')
+  else if (/cotton/.test(t)) set('shellFabricId', COTTON_FABRIC[garment], 'cotton fabric')
+  else if (garment === 'hoodie' && /french terry|loop ?knit|terry/.test(t)) set('shellFabricId', 'poly-loopknit-260', 'polyester French terry')
+  else if (/polyester|\bpoly\b|fleece/.test(t)) set('shellFabricId', POLY_FABRIC[garment], 'polyester fabric')
 
-  if (/(wide|thick|chunky) (rib|cuff|waistband)/.test(t)) set('ribbing', 'wide', 'wide ribbing')
-  else if (/(narrow|thin|skinny) (rib|cuff|waistband)/.test(t)) set('ribbing', 'narrow', 'narrow ribbing')
+  const brief = text.match(/(?:print|artwork|graphic|pattern)\s+(?:of|with|showing)\s+([^.,;]+)/i)?.[1]?.trim()
+  const motif = MOTIF_WORDS.find(([re]) => re.test(t))?.[1]
+  const colors = COLOR_WORDS.filter((c) => new RegExp(`\\b${c}\\b`).test(t)).filter(
+    (c, i, all) => !all.some((d, j) => j !== i && d.includes(c) && d !== c),
+  )
 
-  if (/cotton/.test(t)) set('shellFabricId', 'cotton-fleece-320', 'cotton-rich fleece')
-  else if (/french terry|loop ?knit|terry/.test(t)) set('shellFabricId', 'poly-loopknit-260', 'polyester French terry')
-  else if (/poly(ester)? fleece|fleece/.test(t)) set('shellFabricId', 'poly-fleece-300', 'polyester fleece')
-
-  const artwork = text.match(/(?:print|artwork|graphic|pattern)\s+(?:of|with|showing)\s+([^.,;]+)/i)?.[1]?.trim()
-  if (/all[- ]over|aop|sublimat/.test(t)) {
-    if (spec.shellFabricId === 'cotton-fleece-320') set('shellFabricId', 'poly-fleece-300', 'polyester fleece (needed for sublimation)')
-    set('print', { method: 'sublimation-all-over', description: artwork ?? spec.print.description }, 'all-over sublimation print')
-  } else if (/screen ?print|chest print|back print|placement print/.test(t)) {
-    set('print', { method: 'screen-print-placement', description: artwork ?? spec.print.description }, 'placement screen print')
-  } else if (/no print|plain|blank/.test(t)) {
+  if (/all[- ]over|aop|sublimat/.test(t) || (motif && !/chest|back print|placement|screen/.test(t))) {
+    const fab = fabrics.fabrics.find((f) => f.id === spec.shellFabricId)
+    if (!fab?.sublimationOk) set('shellFabricId', POLY_FABRIC[garment], 'polyester fabric (needed for sublimation)')
+    set('print', { method: 'sublimation-all-over', description: brief ?? spec.print.description }, 'all-over sublimation print')
+  } else if (/screen ?print|chest print|back print|placement print|logo print/.test(t)) {
+    set('print', { method: 'screen-print-placement', description: brief ?? spec.print.description }, 'placement screen print')
+    const area = /back/.test(t) ? 'back-center' : /left chest|pocket print/.test(t) ? 'chest-left' : /full front|big front/.test(t) ? 'full-front' : 'chest-center'
+    set('artwork', { ...spec.artwork, placement: { area, widthMm: area === 'chest-left' ? 90 : area === 'full-front' ? 340 : 240 } }, 'print placement')
+  } else if (/no print|plain|blank|solid colou?r/.test(t)) {
     set('print', { method: 'none', description: '' }, 'no print')
   }
 
-  const colors = COLOR_WORDS.filter((c) => new RegExp(`\\b${c}\\b`).test(t))
-  if (colors.length) set('colors', colors.filter((c, i) => !colors.some((d, j) => j !== i && d.includes(c) && d !== c)), 'colours')
-
-  if (/no drawcord|without (a )?drawcord|no drawstring/.test(t)) set('trims', { ...spec.trims, drawcord: false, eyelets: false }, 'no drawcord')
+  if (motif) {
+    const palette = colors.length >= 2 ? colors.slice(0, 5).map((c) => COLOR_HEX[c]) : spec.artwork.palette
+    set('artwork', { ...spec.artwork, source: 'motif', motif, palette }, `${motif} motif`)
+  }
+  if (colors.length) set('colors', colors, 'colours')
 
   const name = text.match(/(?:called|named|style name)\s+["“']?([^"”'.,\n]{2,40})["”']?/i)?.[1]?.trim()
   if (name) set('styleName', name, 'style name')
@@ -67,7 +154,7 @@ export function ruleParse(text: string, current: GarmentSpec): { spec: GarmentSp
     const picked = SIZES.filter((s) => new RegExp(`\\b${s.toLowerCase()}\\b`).test(only[1]))
     if (picked.length) sizes = picked
   }
-  const qtyMatch = t.match(/(\d{2,4})\s*(?:pcs|pieces|units|hoodies|nos|qty)/)
+  const qtyMatch = t.match(/(\d{2,4})\s*(?:pcs|pieces|units|hoodies|tees|t-shirts|shirts|trousers|pants|pairs|nos|qty)/)
   if (qtyMatch || only) {
     const total = qtyMatch ? Number(qtyMatch[1]) : sizes.reduce((s, z) => s + (spec.quantityPerSize[z] || 0), 0)
     const weights: Record<Size, number> = { S: 1, M: 2, L: 2, XL: 1 }
@@ -82,15 +169,24 @@ export function ruleParse(text: string, current: GarmentSpec): { spec: GarmentSp
     set('quantityPerSize', q, `${total} units`)
   }
 
-  if (/zip|thumb ?hole|half[- ]zip|quarter[- ]zip/.test(t)) {
-    const n = 'Customer asked for a feature the hoodie block does not support yet (zip or thumb holes).'
-    if (!spec.notes.includes(n)) spec.notes = [spec.notes, n].filter(Boolean).join(' ')
-    changed.push('a note about an unsupported feature')
-  }
+  const unsupported: [RegExp, string][] = [
+    [/zip|thumb ?hole/, 'zip or thumb holes on the hoodie block'],
+    [/cargo|drawstring waist|elastic waist|jogger/, 'cargo pockets or an elastic waist on the trouser block'],
+    [/mandarin|band collar|cuban collar|camp collar/, 'a different collar type on the shirt block'],
+  ]
+  for (const [re, what] of unsupported)
+    if (re.test(t)) {
+      const n = `Customer asked for ${what}, which is not supported yet.`
+      if (!spec.notes.includes(n)) spec.notes = [spec.notes, n].filter(Boolean).join(' ').slice(0, 600)
+      changed.push('a note about an unsupported feature')
+    }
+
+  if (!fabrics.fabrics.some((f) => f.id === spec.shellFabricId && f.garments.includes(spec.garment)))
+    spec.shellFabricId = DEFAULT_FABRIC[spec.garment]
 
   const fabricName = fabrics.fabrics.find((f) => f.id === spec.shellFabricId)?.name ?? spec.shellFabricId
   const reply = changed.length
-    ? `Updated: ${changed.join(', ')}. Shell fabric is ${fabricName}.`
-    : 'I did not find a change I could map to the hoodie block. Try fit, length, pocket, fabric, print, colours, sizes or quantity.'
+    ? `Updated: ${changed.join(', ')}. ${GARMENT_LABELS[spec.garment]} in ${fabricName}.`
+    : `I did not find a change I could map to the ${GARMENT_LABELS[spec.garment].toLowerCase()} block. Try the garment, fit, length, sleeves, details, fabric, print, colours, sizes or quantity.`
   return { spec, reply }
 }

@@ -1,5 +1,5 @@
 import { type Pt, bbox } from '../engine/geometry'
-import type { PatternSet, SizedPattern } from '../engine/hoodie'
+import type { PatternSet, SizedPattern } from '../engine/pattern'
 import { cutLabel, grainSegments, notchSegment } from './annotate'
 import { layoutPieces } from './layout'
 

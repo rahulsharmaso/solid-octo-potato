@@ -1,15 +1,34 @@
 {
-  "schemaVersion": "0.1",
+  "schemaVersion": "0.2",
   "garment": "hoodie",
   "styleName": "Campus Crop",
+  "sizeProfile": "menswear",
   "fit": "relaxed",
-  "bodyLength": "cropped",
-  "sleeveLength": "regular",
-  "hood": {
-    "lined": false
+  "length": "cropped",
+  "sleeve": "long",
+  "details": {
+    "hoodie": {
+      "hoodLined": false,
+      "pocket": "none",
+      "ribbing": "standard",
+      "drawcord": true
+    },
+    "tshirt": {
+      "neckline": "crew"
+    },
+    "shirt": {
+      "hem": "curved",
+      "cuff": "barrel",
+      "boxPleat": false,
+      "collar": "classic"
+    },
+    "trousers": {
+      "leg": "straight",
+      "backPockets": true,
+      "waistband": "standard",
+      "beltLoops": true
+    }
   },
-  "pocket": "none",
-  "ribbing": "standard",
   "shellFabricId": "cotton-fleece-320",
   "print": {
     "method": "none",
@@ -18,10 +37,6 @@
   "colors": [
     "black"
   ],
-  "trims": {
-    "drawcord": true,
-    "eyelets": true
-  },
   "sizes": [
     "S",
     "M",
@@ -35,5 +50,21 @@
     "XL": 10
   },
   "seamAllowanceMm": 10,
-  "notes": ""
+  "notes": "",
+  "artwork": {
+    "source": "none",
+    "motif": "stripes",
+    "palette": [
+      "#1b1b1f",
+      "#f2f2ee"
+    ],
+    "scaleMm": 60,
+    "angleDeg": 0,
+    "placement": {
+      "area": "chest-center",
+      "widthMm": 240
+    }
+  },
+  "adjust": {},
+  "sizeChartOverrides": {}
 }

@@ -1,10 +1,12 @@
 import { type PDFFont, type PDFPage, PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import { costPattern, fabricFor } from '../costing'
+import { garmentDef } from '../garments'
+import { describeStyle } from '../garments/describe'
 import { type Pt, bbox } from '../engine/geometry'
-import type { Material, PatternSet } from '../engine/hoodie'
+import { MATERIALS, type PatternSet } from '../engine/pattern'
 import { pointsOfMeasure } from '../pom'
 import { validatePattern, validateSpec } from '../validate'
-import { totalQuantity } from '../spec/schema'
+import { GARMENT_LABELS, totalQuantity } from '../spec/schema'
 import { ascii, drawPiece } from './pdf'
 import { layoutPieces } from './layout'
 
@@ -81,18 +83,6 @@ class Writer {
 
 const cm = (mm: number) => (mm / 10).toFixed(1)
 
-const SEWING_STEPS = [
-  'Overlock (4-thread, 10 mm) all seams unless noted. Stitch density 10-12 SPI.',
-  'Kangaroo pocket: turn and topstitch pocket facings to the pocket openings; press side and top edges under; place on front at the green placement line; edgestitch top and sides, baste bottom into hem seam.',
-  'Raglan seams: join front raglan edges of both sleeves to the front, then back raglan edges to the back. Match the raglan notches.',
-  'Hood: sew hood centre panel between the two hood sides (shell); repeat for lining if lined. Place shell and lining right sides together, stitch the face opening, turn, topstitch. Set eyelets in the shell before closing if drawcord is used.',
-  'Attach hood to the neckline, centre back to centre back, overlapping fronts at centre front as marked. Cover the seam with the neck binding.',
-  'Close underarm and side seams in one pass (cuff edge to hem).',
-  'Cuffs: close each cuff into a loop, fold in half lengthwise, quarter-mark, stretch-sew to the sleeve hem.',
-  'Waistband: close into a loop, fold in half, quarter-mark, stretch-sew to the body hem catching the pocket bottom.',
-  'Insert drawcord, attach main label at CB neck and care/size label at left side seam, final trim and QC.',
-]
-
 /** Tech pack draft: summary, BOM, size chart (POM), cut list, construction, costing, flags. */
 export async function renderTechPack(set: PatternSet, now = new Date()): Promise<Uint8Array> {
   const spec = set.spec
@@ -104,8 +94,8 @@ export async function renderTechPack(set: PatternSet, now = new Date()): Promise
   const w = new Writer(doc, font, bold, `${spec.styleName} - TECH PACK DRAFT v0.1 - ${date} - generated, not factory-validated`)
 
   w.h1(`${spec.styleName}`)
-  w.p(`Style: pullover hoodie, raglan sleeves, ${spec.hood.lined ? 'self-lined' : 'single-layer'} three-panel hood${spec.pocket === 'kangaroo' ? ', kangaroo pocket' : ''}, rib waistband and cuffs.`)
-  w.p(`Fit: ${spec.fit}. Body length: ${spec.bodyLength}. Sleeve length: ${spec.sleeveLength}. Ribbing: ${spec.ribbing}.`)
+  w.p(`Style: ${describeStyle(spec)}.`)
+  w.p(`Garment: ${GARMENT_LABELS[spec.garment]}. Fit: ${spec.fit}. Length: ${spec.length}. Sleeve: ${spec.sleeve}. Size chart: ${spec.sizeProfile}.`)
   w.p(`Print: ${spec.print.method}${spec.print.description ? ` - ${spec.print.description}` : ''}. Colours: ${spec.colors.join(', ') || 'n/a'}.`)
   w.p(`Size run: ${spec.sizes.join(', ')}. Order: ${spec.sizes.map((s) => `${s} ${spec.quantityPerSize[s]}`).join(', ')} (total ${totalQuantity(spec)} units).`)
   w.p(`Pattern engine: ${set.engine} (FreeSewing, MIT). Seam allowance ${spec.seamAllowanceMm} mm, included in cut lines. Fold pieces are unfolded for single-ply cutting.`)
@@ -113,7 +103,7 @@ export async function renderTechPack(set: PatternSet, now = new Date()): Promise
 
   // Small preview of size M (or the middle size)
   const mid = set.sizes[Math.floor(set.sizes.length / 2)]
-  const layout = layoutPieces(mid.pieces.filter((p) => p.material !== 'lining'), 1500)
+  const layout = layoutPieces(mid.pieces.filter((p) => p.material === 'shell' || p.material === 'rib'), 1500)
   const scale = Math.min((A4[0] - 2 * M) / layout.width, 300 / layout.height)
   w.ensure(layout.height * scale + 20)
   w.h2(`Pattern preview, size ${mid.size}, shell and rib pieces (not to scale)`)
@@ -128,23 +118,18 @@ export async function renderTechPack(set: PatternSet, now = new Date()): Promise
   w.h2('Bill of materials')
   const costs = costPattern(set)
   const bomRows: string[][] = []
-  for (const m of ['shell', 'lining', 'rib'] as Material[]) {
-    if (m === 'lining' && !spec.hood.lined) continue
+  for (const m of MATERIALS) {
+    if (!costs.sizes.some((c) => c.metersByMaterial[m])) continue
     const f = fabricFor(spec, m)
-    bomRows.push([m, f.name, `${f.gsm} gsm`, `${f.usableWidthMm / 10} cm`, costs.sizes.map((c) => `${c.size} ${c.metersByMaterial[m].toFixed(2)}`).join(' / ')])
+    bomRows.push([m, f.name, `${f.gsm} gsm`, `${f.usableWidthMm / 10} cm`, costs.sizes.map((c) => `${c.size} ${(c.metersByMaterial[m] ?? 0).toFixed(2)}`).join(' / ')])
   }
   w.table(['Use', 'Material', 'Weight', 'Width', 'Consumption m/unit (est.)'], bomRows, [45, 190, 45, 45, 190])
-  const trims = [
-    ['Main label', 'Woven, CB neck', '1'],
-    ['Care/size label', 'Printed, left side seam', '1'],
-    ['Thread', 'Polyester core-spun, colour matched', 'as needed'],
-  ]
-  if (spec.trims.drawcord) trims.push(['Drawcord', 'Flat, 1.2 m', '1'])
-  if (spec.trims.eyelets) trims.push(['Eyelets', 'Metal, hood face', '2'])
-  w.table(['Trim', 'Spec', 'Qty/unit'], trims, [120, 280, 80])
+  const trims = costs.trims.map((t) => [t.name, String(t.quantity), t.unitCost.toFixed(1)])
+  trims.push(['Thread, polyester core-spun, colour matched', 'as needed', '-'])
+  w.table(['Trim', 'Qty/unit', 'Unit cost'], trims, [340, 70, 70])
 
   w.h2('Points of measure, finished garment (cm)')
-  const poms = pointsOfMeasure(set.sizes)
+  const poms = pointsOfMeasure(set.sizes, set.spec.garment)
   w.table(
     ['Code', 'Point of measure', ...set.sizes.map((s) => s.size), 'Tol +/-'],
     poms.map((p) => [p.code, p.name, ...set.sizes.map((s) => cm(p.valuesMm[s.size])), cm(p.toleranceMm)]),
@@ -172,8 +157,8 @@ export async function renderTechPack(set: PatternSet, now = new Date()): Promise
 
   w.newPage()
   w.h2('Construction sequence (draft)')
-  SEWING_STEPS.filter((s) => spec.pocket === 'kangaroo' || !s.startsWith('Kangaroo'))
-    .filter((s) => spec.trims.drawcord || !s.startsWith('Insert drawcord'))
+  garmentDef(spec.garment)
+    .construction(spec)
     .forEach((s, i) => w.p(`${i + 1}. ${s}`))
 
   w.h2(`Cost estimate (${costs.currency}, placeholder rates)`)
@@ -191,7 +176,10 @@ export async function renderTechPack(set: PatternSet, now = new Date()): Promise
   for (const i of issues) w.p(`[${i.level}] ${i.message}`, 8)
   w.p('- Factory to test-import the DXF and confirm piece names, notches, grain lines and seam allowance.', 8)
   w.p('- Grading here is per-size redrafting from a size chart, not factory grade rules. Check the graded nest.', 8)
-  w.p('- Hood, neck binding and rib lengths to be confirmed on the first sample (rib stretch varies by supplier).', 8)
+  if (spec.garment === 'hoodie') w.p('- Hood, neck binding and rib lengths to be confirmed on the first sample (rib stretch varies by supplier).', 8)
+  if (spec.garment === 'tshirt') w.p('- Neck binding length depends on the jersey stretch; confirm on the first sample.', 8)
+  if (spec.garment === 'shirt') w.p('- Confirm button size and spacing, and collar shape, on the first sample.', 8)
+  if (spec.garment === 'trousers') w.p('- Confirm rise, seat and inseam on a fit model before grading the run.', 8)
 
   return doc.save()
 }

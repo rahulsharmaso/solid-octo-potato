@@ -1,6 +1,6 @@
 import { type PDFFont, type PDFPage, PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import { type Pt, bbox } from '../engine/geometry'
-import type { PatternSet, Piece } from '../engine/hoodie'
+import type { PatternSet, Piece } from '../engine/pattern'
 import { cutLabel, grainSegments, notchSegment } from './annotate'
 import { layoutPieces } from './layout'
 

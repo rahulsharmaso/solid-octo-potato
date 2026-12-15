@@ -1,5 +1,5 @@
 import { type Pt, bbox } from '../engine/geometry'
-import type { Piece } from '../engine/hoodie'
+import type { Piece } from '../engine/pattern'
 
 export interface Placed {
   piece: Piece

@@ -1,28 +1,47 @@
 import fabrics from '../data/fabrics.json'
 import { area } from './engine/geometry'
-import type { Material, PatternSet } from './engine/hoodie'
-import { type GarmentSpec, type Size, totalQuantity } from './spec/schema'
+import { MATERIALS, type Material, type PatternSet, type SizedPattern } from './engine/pattern'
+import { garmentDef } from './garments'
+import { type Garment, type GarmentSpec, type Size, totalQuantity } from './spec/schema'
 
-type Fabric = (typeof fabrics.fabrics)[number]
+export type Fabric = (typeof fabrics.fabrics)[number]
+export const FABRICS: Fabric[] = fabrics.fabrics
+export const TRIMS = fabrics.trims as Record<string, { name: string; unitCost: number }>
 
 export function findFabric(id: string): Fabric | undefined {
   return fabrics.fabrics.find((f) => f.id === id)
 }
 
-export const LINING_ID = 'poly-jersey-180'
-export const RIB_ID = 'poly-rib-2x2'
+/** Fabrics a brand can pick as the shell for a garment. */
+export function shellFabricsFor(garment: Garment): Fabric[] {
+  return fabrics.fabrics.filter((f) => f.role === 'shell' && f.garments.includes(garment))
+}
+
+export const SUPPORT_FABRIC: Record<Exclude<Material, 'shell'>, string> = {
+  lining: 'poly-jersey-180',
+  rib: 'poly-rib-2x2',
+  pocketing: 'poly-cotton-pocketing',
+  interfacing: 'fusible-interfacing',
+}
 
 export function fabricFor(spec: GarmentSpec, material: Material): Fabric {
-  const id = material === 'shell' ? spec.shellFabricId : material === 'lining' ? LINING_ID : RIB_ID
+  const id = material === 'shell' ? spec.shellFabricId : SUPPORT_FABRIC[material]
   const f = findFabric(id)
   if (!f) throw new Error(`Unknown fabric ${id}`)
   return f
 }
 
+export interface TrimCost {
+  key: string
+  name: string
+  quantity: number
+  unitCost: number
+}
+
 export interface SizeCost {
   size: Size
   quantity: number
-  metersByMaterial: Record<Material, number>
+  metersByMaterial: Partial<Record<Material, number>>
   fabricCost: number
   printCost: number
   trimCost: number
@@ -34,6 +53,7 @@ export interface CostSummary {
   currency: string
   totalUnits: number
   sizes: SizeCost[]
+  trims: TrimCost[]
   averageUnitCost: number
   productionTotal: number
   samplingEstimate: number
@@ -42,11 +62,22 @@ export interface CostSummary {
 
 const round = (n: number) => Math.round(n * 100) / 100
 
-export function cmtPerUnit(qty: number): number {
-  const tiers = fabrics.processCosts.cmtPerUnitByQuantity
+export function cmtPerUnit(garment: Garment, qty: number): number {
+  const tiers = fabrics.processCosts.cmtPerUnitByGarment[garment]
   let cost = tiers[0].cost
   for (const t of tiers) if (qty >= t.minQty) cost = t.cost
   return cost
+}
+
+export function trimsFor(spec: GarmentSpec, sized: SizedPattern | undefined): TrimCost[] {
+  // Front closure buttons: the button side of the front plus the collar stand (one per garment).
+  const buttons = sized
+    ? sized.pieces.filter((p) => p.id === 'front-right' || p.id === 'collar-stand').reduce((s, p) => s + p.buttons, 0)
+    : 0
+  return garmentDef(spec.garment)
+    .trims(spec, buttons)
+    .filter((t) => t.quantity > 0)
+    .map((t) => ({ key: t.key, name: TRIMS[t.key]?.name ?? t.key, quantity: t.quantity, unitCost: TRIMS[t.key]?.unitCost ?? 0 }))
 }
 
 /**
@@ -57,37 +88,43 @@ export function costPattern(set: PatternSet): CostSummary {
   const spec = set.spec
   const pc = fabrics.processCosts
   const totalUnits = totalQuantity(spec)
-  const cmt = cmtPerUnit(Math.max(totalUnits, 1))
-  const trims =
-    fabrics.trims.mainLabel.unitCost +
-    fabrics.trims.careLabel.unitCost +
-    fabrics.trims.polybag.unitCost +
-    (spec.trims.drawcord ? fabrics.trims.drawcord.unitCost : 0) +
-    (spec.trims.eyelets ? fabrics.trims.eyelets.unitCost : 0)
+  const cmt = cmtPerUnit(spec.garment, Math.max(totalUnits, 1))
+  const middleSized = set.sizes[Math.floor(set.sizes.length / 2)]
+  const trims = trimsFor(spec, middleSized)
+  const trimTotal = trims.reduce((s, t) => s + t.quantity * t.unitCost, 0)
 
   const sizes: SizeCost[] = set.sizes.map((sized) => {
-    const areaBy: Record<Material, number> = { shell: 0, lining: 0, rib: 0 }
-    for (const p of sized.pieces) areaBy[p.material] += area(p.cutLine) * p.quantity
-    const metersByMaterial = { shell: 0, lining: 0, rib: 0 } as Record<Material, number>
+    const areaBy: Partial<Record<Material, number>> = {}
+    const printedArea = { shell: 0, other: 0 }
+    for (const p of sized.pieces) {
+      const a = area(p.cutLine) * p.quantity
+      areaBy[p.material] = (areaBy[p.material] ?? 0) + a
+      if (p.printed) printedArea[p.material === 'shell' ? 'shell' : 'other'] += a
+    }
+    const metersByMaterial: Partial<Record<Material, number>> = {}
     let fabricCost = 0
-    for (const m of Object.keys(areaBy) as Material[]) {
+    let printedMeters = 0
+    for (const m of MATERIALS) {
+      const a = areaBy[m]
+      if (!a) continue
       const f = fabricFor(spec, m)
-      const meters = (areaBy[m] / (f.usableWidthMm * pc.markerEfficiency) / 1000) * pc.wasteFactor
+      const meters = (a / (f.usableWidthMm * pc.markerEfficiency) / 1000) * pc.wasteFactor
       metersByMaterial[m] = round(meters)
       fabricCost += meters * f.pricePerMeter
+      if (m === 'shell') printedMeters += meters
+      else if (printedArea.other && m === 'lining') printedMeters += meters
     }
     let printCost = 0
-    if (spec.print.method === 'sublimation-all-over')
-      printCost = (metersByMaterial.shell + (spec.hood.lined ? metersByMaterial.lining : 0)) * pc.sublimationPerMeter
+    if (spec.print.method === 'sublimation-all-over') printCost = printedMeters * pc.sublimationPerMeter
     if (spec.print.method === 'screen-print-placement') printCost = pc.screenPrintPerPlacement
-    const unitCost = fabricCost + printCost + trims + cmt
+    const unitCost = fabricCost + printCost + trimTotal + cmt
     return {
       size: sized.size,
       quantity: spec.quantityPerSize[sized.size] ?? 0,
       metersByMaterial,
       fabricCost: round(fabricCost),
       printCost: round(printCost),
-      trimCost: round(trims),
+      trimCost: round(trimTotal),
       cmtCost: cmt,
       unitCost: round(unitCost),
     }
@@ -100,13 +137,14 @@ export function costPattern(set: PatternSet): CostSummary {
     currency: fabrics.currency,
     totalUnits,
     sizes,
+    trims,
     averageUnitCost: round(avg),
     productionTotal: round(productionTotal),
     samplingEstimate: round(pc.samplingFlat + (middle?.unitCost ?? 0)),
     assumptions: [
       'All prices are placeholders in data/fabrics.json, not supplier or factory quotes.',
       `Fabric use = cut-piece area / (usable width x ${pc.markerEfficiency} marker efficiency) x ${pc.wasteFactor} waste.`,
-      `CMT (cut, make, trim) per unit is tiered by total order quantity: ${cmt} at ${totalUnits} units.`,
+      `CMT (cut, make, trim) per unit is tiered by garment and total order quantity: ${cmt} at ${totalUnits} units.`,
     ],
   }
 }

@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { costPattern } from '@/lib/costing'
-import { draftPattern } from '@/lib/engine/hoodie'
+import { draftPattern } from '@/lib/engine/pattern'
 import { renderDxf } from '@/lib/export/dxf'
 import { renderPatternPdf } from '@/lib/export/pdf'
 import { renderNestSvg, renderSizeSvg } from '@/lib/export/svg'
 import { renderTechPack } from '@/lib/export/techpack'
 import { pointsOfMeasure } from '@/lib/pom'
-import { DEFAULT_SPEC } from '@/lib/spec/schema'
+import { renderPrintSvg } from '@/lib/export/print'
+import { exportPattern } from '@/lib/service'
+import { DEFAULT_SPEC, GARMENTS, switchGarment } from '@/lib/spec/schema'
 
 const set = draftPattern(DEFAULT_SPEC)
 
@@ -45,5 +47,38 @@ describe('exports', () => {
     expect(chest.M).toBeGreaterThan(500)
     expect(chest.M).toBeLessThan(620)
     expect(chest.S).toBeLessThan(chest.XL)
+  })
+})
+
+describe('print files', () => {
+  it('fills every printed copy with the repeat for sublimation', () => {
+    const spec = {
+      ...DEFAULT_SPEC,
+      print: { method: 'sublimation-all-over' as const, description: '' },
+      artwork: { ...DEFAULT_SPEC.artwork, source: 'motif' as const, motif: 'waves' as const },
+      sizes: ['M' as const],
+    }
+    const s = draftPattern(spec)
+    const svg = renderPrintSvg(s, s.sizes[0])
+    const printed = s.sizes[0].pieces.filter((p) => p.printed).reduce((n, p) => n + p.quantity, 0)
+    expect(svg.match(/<clipPath/g)?.length).toBe(printed)
+    expect(svg).toContain('<pattern id="art"')
+    expect(svg).toContain('(mirror)')
+  })
+
+  it('places a chest print for screen printing', () => {
+    const spec = { ...DEFAULT_SPEC, print: { method: 'screen-print-placement' as const, description: '' }, sizes: ['M' as const] }
+    const s = draftPattern(spec)
+    expect(renderPrintSvg(s, s.sizes[0])).toMatch(/artwork box \d+ x \d+ mm/)
+  })
+
+  it('exports every format for every garment', async () => {
+    for (const g of GARMENTS) {
+      const s = draftPattern({ ...switchGarment(DEFAULT_SPEC, g), sizes: ['M', 'L'], print: { method: 'sublimation-all-over', description: '' }, shellFabricId: g === 'trousers' ? 'poly-twill-240' : switchGarment(DEFAULT_SPEC, g).shellFabricId })
+      for (const fmt of ['svg', 'pdf', 'dxf', 'techpack', 'print', 'json'] as const) {
+        const f = await exportPattern(s, fmt, 'M')
+        expect(f.body.length).toBeGreaterThan(100)
+      }
+    }
   })
 })

@@ -1,5 +1,5 @@
 import type { Pt } from '../engine/geometry'
-import type { PatternSet, Piece } from '../engine/hoodie'
+import type { PatternSet, Piece } from '../engine/pattern'
 import { notchSegment } from './annotate'
 import { layoutPieces } from './layout'
 

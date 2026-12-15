@@ -1,8 +1,9 @@
 import { costPattern, findFabric } from './costing'
 import { area } from './engine/geometry'
-import type { PatternSet } from './engine/hoodie'
+import type { PatternSet } from './engine/pattern'
 import { moderateText } from './moderation'
-import { type GarmentSpec, GarmentSpecSchema, totalQuantity } from './spec/schema'
+import { garmentDef } from './garments'
+import { GARMENT_LABELS, type GarmentSpec, GarmentSpecSchema, totalQuantity } from './spec/schema'
 
 export const MOQ_MIN = 25
 export const SMALL_BATCH_MAX = 300
@@ -33,12 +34,33 @@ export function validateSpec(input: unknown): { spec?: GarmentSpec; issues: Issu
       code: 'print.sublimation',
       message: `Sublimation needs polyester. ${fabric.name} will not take a sublimation print. Pick a polyester shell or switch to screen print.`,
     })
+  if (fabric && fabric.role === 'shell' && !fabric.garments.includes(spec.garment))
+    issues.push({
+      level: 'warning',
+      code: 'fabric.garment',
+      message: `${fabric.name} is not a usual fabric for a ${GARMENT_LABELS[spec.garment].toLowerCase()}. Check weight and stretch with the factory.`,
+    })
   if (fabric && !fabric.composition.startsWith('100% polyester'))
     issues.push({
       level: 'warning',
       code: 'category.focus',
       message: 'First production category is polyester all-over print. Cotton-rich styles route to a different factory flow.',
     })
+  if (spec.artwork.source === 'upload' && !spec.artwork.imageDataUrl)
+    issues.push({ level: 'warning', code: 'artwork.missing', message: 'Artwork is set to an uploaded image, but no image is attached.' })
+  if (spec.print.method === 'none' && spec.artwork.source !== 'none')
+    issues.push({ level: 'warning', code: 'artwork.unused', message: 'Artwork is set, but the print method is none, so it will not be printed.' })
+
+  const def = garmentDef(spec.garment)
+  for (const [key, v] of Object.entries(spec.adjust)) {
+    const a = def.adjustables.find((x) => x.key === key)
+    if (!a) issues.push({ level: 'warning', code: 'adjust.unknown', message: `Pattern control "${key}" does not apply to a ${def.label.toLowerCase()} and is ignored.` })
+    else if (v < a.min || v > a.max)
+      issues.push({ level: 'warning', code: 'adjust.range', message: `${a.label} ${v}% is outside ${a.min} to ${a.max}%, so it was clamped.` })
+  }
+  for (const [size, o] of Object.entries(spec.sizeChartOverrides))
+    for (const [k, v] of Object.entries(o ?? {}))
+      if (v < 30 || v > 2500) issues.push({ level: 'warning', code: 'size.override', message: `Size ${size} ${k} = ${v} mm looks wrong.` })
 
   const qty = totalQuantity(spec)
   if (qty < MOQ_MIN)

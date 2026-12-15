@@ -1,0 +1,71 @@
+{
+  "schemaVersion": "0.2",
+  "garment": "shirt",
+  "styleName": "Goa Leaf",
+  "sizeProfile": "menswear",
+  "fit": "relaxed",
+  "length": "regular",
+  "sleeve": "short",
+  "details": {
+    "hoodie": {
+      "hoodLined": true,
+      "pocket": "kangaroo",
+      "ribbing": "standard",
+      "drawcord": true
+    },
+    "tshirt": {
+      "neckline": "crew"
+    },
+    "shirt": {
+      "hem": "straight",
+      "cuff": "barrel",
+      "boxPleat": false,
+      "collar": "classic"
+    },
+    "trousers": {
+      "leg": "straight",
+      "backPockets": true,
+      "waistband": "standard",
+      "beltLoops": true
+    }
+  },
+  "shellFabricId": "poly-poplin-110",
+  "print": {
+    "method": "sublimation-all-over",
+    "description": ""
+  },
+  "colors": [
+    "teal",
+    "yellow"
+  ],
+  "sizes": [
+    "S",
+    "M",
+    "L",
+    "XL"
+  ],
+  "quantityPerSize": {
+    "S": 17,
+    "M": 33,
+    "L": 33,
+    "XL": 17
+  },
+  "seamAllowanceMm": 10,
+  "notes": "",
+  "artwork": {
+    "source": "motif",
+    "motif": "leaves",
+    "palette": [
+      "#1f7a7a",
+      "#f2cf3a"
+    ],
+    "scaleMm": 60,
+    "angleDeg": 0,
+    "placement": {
+      "area": "chest-center",
+      "widthMm": 240
+    }
+  },
+  "adjust": {},
+  "sizeChartOverrides": {}
+}

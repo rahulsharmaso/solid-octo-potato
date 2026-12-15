@@ -1,5 +1,5 @@
 import type { Pt } from '../engine/geometry'
-import type { Notch, Piece } from '../engine/hoodie'
+import type { Material, Notch, Piece } from '../engine/pattern'
 
 export const NOTCH_DEPTH = 6
 
@@ -30,11 +30,20 @@ export function grainSegments(g: [Pt, Pt]): [Pt, Pt][] {
   return [[a, b], ...arrow(b, 1), ...arrow(a, -1)]
 }
 
+export const MATERIAL_LABEL: Record<Material, string> = {
+  shell: 'Shell fabric',
+  lining: 'Lining',
+  rib: 'Rib',
+  pocketing: 'Pocketing',
+  interfacing: 'Fusible interfacing',
+}
+
 export function materialLabel(p: Piece): string {
-  return { shell: 'Shell fabric', lining: 'Lining', rib: 'Rib' }[p.material]
+  return MATERIAL_LABEL[p.material]
 }
 
 export function cutLabel(p: Piece): string {
-  const qty = p.quantity === 2 && /sleeve|cuff|facing|side/.test(p.id) ? 'Cut 2 (1 pair, mirror)' : `Cut ${p.quantity}`
-  return `${qty} · ${materialLabel(p)}${p.unfolded ? ' · unfolded, single ply' : ''}`
+  const qty = p.mirrorPair ? `Cut ${p.quantity} (${p.quantity / 2 === 1 ? '1 pair' : `${p.quantity / 2} pairs`}, mirror)` : `Cut ${p.quantity}`
+  const how = p.unfolded ? ' · unfolded, single ply' : p.onFold ? ' · place on fold' : ''
+  return `${qty} · ${materialLabel(p)}${how}`
 }

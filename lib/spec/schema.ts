@@ -1,74 +1,169 @@
 import { z } from 'zod'
 
 /**
- * Garment spec v0.1 (hoodie only).
+ * Garment spec v0.2.
  *
- * The LLM fills this in. It contains PARAMETERS ONLY: named choices that map to
- * options of a parametric pattern program (FreeSewing Hugo). The LLM never draws
- * geometry. Enums with descriptive values are used instead of raw numbers, because
- * Design2GarmentCode found LMMs answer descriptive multiple-choice questions more
- * reliably than numeric ones.
+ * The LLM fills this in. It holds PARAMETERS ONLY: named choices that map onto
+ * the options of parametric pattern programs (FreeSewing designs). The LLM never
+ * draws geometry. Descriptive enums are used instead of raw numbers, because
+ * Design2GarmentCode found models answer descriptive multiple-choice questions
+ * more reliably than numeric ones. Numeric fine-tuning (`adjust`) and custom
+ * size charts (`sizeChartOverrides`) come from the pattern tools in the UI.
  */
 
 export const SIZES = ['S', 'M', 'L', 'XL'] as const
 export const SizeSchema = z.enum(SIZES)
 export type Size = z.infer<typeof SizeSchema>
 
-export const GarmentSpecSchema = z.object({
-  schemaVersion: z.literal('0.1'),
-  garment: z.literal('hoodie'),
-  styleName: z.string().min(1).max(60).describe('Short style name for the tech pack, e.g. "Monsoon AOP Hoodie"'),
-  fit: z
-    .enum(['slim', 'regular', 'relaxed', 'oversized'])
-    .describe('Overall body ease. oversized = streetwear drop-shoulder look'),
-  bodyLength: z.enum(['cropped', 'regular', 'long']).describe('Body length below the waist'),
-  sleeveLength: z.enum(['regular', 'long']).describe('long = extra stack at the cuff'),
-  hood: z.object({
-    lined: z.boolean().describe('Self-lined hood (double layer)'),
+export const GARMENTS = ['hoodie', 'tshirt', 'shirt', 'trousers'] as const
+export const GarmentSchema = z.enum(GARMENTS)
+export type Garment = z.infer<typeof GarmentSchema>
+
+export const MOTIFS = ['stripes', 'checks', 'dots', 'camo', 'waves', 'triangles', 'leaves', 'gradient'] as const
+export const MotifSchema = z.enum(MOTIFS)
+export type Motif = z.infer<typeof MotifSchema>
+
+export const PLACEMENTS = ['chest-center', 'chest-left', 'back-center', 'full-front'] as const
+
+const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/)
+
+/** The part of the artwork the LLM can set (no uploaded image). */
+export const ArtworkCoreSchema = z.object({
+  source: z.enum(['none', 'motif', 'upload']).describe('motif = generated repeat print; upload = customer artwork image'),
+  motif: MotifSchema.describe('Repeat motif used when source is motif'),
+  palette: z.array(hex).min(2).max(5).describe('Print colours as #rrggbb, background first'),
+  scaleMm: z.number().min(10).max(400).describe('Size of one repeat on the fabric, mm'),
+  angleDeg: z.number().min(-90).max(90),
+  placement: z.object({
+    area: z.enum(PLACEMENTS).describe('Where a placement print goes'),
+    widthMm: z.number().min(40).max(400),
   }),
-  pocket: z.enum(['kangaroo', 'none']),
-  ribbing: z.enum(['narrow', 'standard', 'wide']).describe('Height of waistband and cuff ribbing'),
+})
+
+export const ArtworkSchema = ArtworkCoreSchema.extend({
+  imageDataUrl: z
+    .string()
+    .max(3_000_000)
+    .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/)
+    .optional()
+    .describe('Uploaded artwork as a data URL'),
+})
+export type Artwork = z.infer<typeof ArtworkSchema>
+
+const QtySchema = z.object({ S: z.number().int().min(0), M: z.number().int().min(0), L: z.number().int().min(0), XL: z.number().int().min(0) })
+
+const CoreShape = {
+  schemaVersion: z.literal('0.2'),
+  garment: GarmentSchema,
+  styleName: z.string().min(1).max(60).describe('Short style name for the tech pack, e.g. "Monsoon AOP Hoodie"'),
+  sizeProfile: z.enum(['menswear', 'womenswear']).describe('Which base size chart to grade from'),
+  fit: z.enum(['slim', 'regular', 'relaxed', 'oversized']).describe('Overall ease. oversized = streetwear look'),
+  length: z.enum(['cropped', 'regular', 'long']).describe('Body length for tops; for trousers cropped = ankle, long = extra stack'),
+  sleeve: z.enum(['short', 'long']).describe('Sleeve length for T-shirt and shirt. Hoodies are always long'),
+  details: z.object({
+    hoodie: z.object({
+      hoodLined: z.boolean(),
+      pocket: z.enum(['kangaroo', 'none']),
+      ribbing: z.enum(['narrow', 'standard', 'wide']),
+      drawcord: z.boolean(),
+    }),
+    tshirt: z.object({ neckline: z.enum(['crew', 'scoop', 'deep']) }),
+    shirt: z.object({
+      hem: z.enum(['straight', 'curved', 'slashed']).describe('curved = shirt-tail hem'),
+      cuff: z.enum(['barrel', 'rounded', 'french']),
+      boxPleat: z.boolean().describe('Box pleat at centre back'),
+      collar: z.enum(['narrow', 'classic', 'wide']),
+    }),
+    trousers: z.object({
+      leg: z.enum(['slim', 'straight', 'wide']),
+      backPockets: z.boolean(),
+      waistband: z.enum(['narrow', 'standard', 'wide']),
+      beltLoops: z.boolean(),
+    }),
+  }),
   shellFabricId: z.string().describe('id from the fabric catalog'),
   print: z.object({
     method: z.enum(['sublimation-all-over', 'screen-print-placement', 'none']),
-    description: z.string().max(400).describe('Artwork/print brief in words. No logos or trademarks of other brands'),
+    description: z.string().max(400).describe('Artwork brief in words. No logos or trademarks of other brands'),
   }),
-  colors: z.array(z.string().max(40)).max(8).describe('Main colours in plain words or hex'),
-  trims: z.object({
-    drawcord: z.boolean(),
-    eyelets: z.boolean(),
-  }),
+  colors: z.array(z.string().max(40)).max(8).describe('Main garment colours in plain words or hex'),
   sizes: z.array(SizeSchema).min(1),
-  quantityPerSize: z
-    .object({ S: z.number().int().min(0), M: z.number().int().min(0), L: z.number().int().min(0), XL: z.number().int().min(0) })
-    .describe('Production units per size. Zero for sizes not ordered'),
-  seamAllowanceMm: z.number().min(5).max(25).describe('Seam allowance on all sewn edges, mm. 10 is standard for overlock'),
+  quantityPerSize: QtySchema.describe('Production units per size. Zero for sizes not ordered'),
+  seamAllowanceMm: z.number().min(5).max(25).describe('Seam allowance on all sewn edges, mm. 10 is standard'),
   notes: z.string().max(600).describe('Anything the customer said that does not fit a field above'),
-})
+}
 
+export const GarmentSpecSchema = z.object({
+  ...CoreShape,
+  artwork: ArtworkSchema,
+  /** FreeSewing option overrides in percent, keyed by option name. Bounded per garment in lib/garments. */
+  adjust: z.record(z.string(), z.number()).default({}),
+  /** Per-size body measurement overrides in mm, on top of the base size chart. */
+  sizeChartOverrides: z.partialRecord(SizeSchema, z.record(z.string(), z.number().positive())).default({}),
+})
 export type GarmentSpec = z.infer<typeof GarmentSpecSchema>
 
+/** What the LLM is allowed to produce. */
+export const AgentSpecSchema = z.object({ ...CoreShape, artwork: ArtworkCoreSchema })
+export type AgentSpec = z.infer<typeof AgentSpecSchema>
+
+export const GARMENT_LABELS: Record<Garment, string> = { hoodie: 'Hoodie', tshirt: 'T-shirt', shirt: 'Shirt', trousers: 'Trousers' }
+
+export const DEFAULT_FABRIC: Record<Garment, string> = {
+  hoodie: 'poly-fleece-300',
+  tshirt: 'poly-jersey-160',
+  shirt: 'poly-poplin-110',
+  trousers: 'cotton-twill-260',
+}
+
 export const DEFAULT_SPEC: GarmentSpec = {
-  schemaVersion: '0.1',
+  schemaVersion: '0.2',
   garment: 'hoodie',
   styleName: 'Untitled Hoodie',
+  sizeProfile: 'menswear',
   fit: 'regular',
-  bodyLength: 'regular',
-  sleeveLength: 'regular',
-  hood: { lined: true },
-  pocket: 'kangaroo',
-  ribbing: 'standard',
+  length: 'regular',
+  sleeve: 'long',
+  details: {
+    hoodie: { hoodLined: true, pocket: 'kangaroo', ribbing: 'standard', drawcord: true },
+    tshirt: { neckline: 'crew' },
+    shirt: { hem: 'curved', cuff: 'barrel', boxPleat: false, collar: 'classic' },
+    trousers: { leg: 'straight', backPockets: true, waistband: 'standard', beltLoops: true },
+  },
   shellFabricId: 'poly-fleece-300',
   print: { method: 'none', description: '' },
+  artwork: {
+    source: 'none',
+    motif: 'stripes',
+    palette: ['#1b1b1f', '#f2f2ee'],
+    scaleMm: 60,
+    angleDeg: 0,
+    placement: { area: 'chest-center', widthMm: 240 },
+  },
   colors: ['black'],
-  trims: { drawcord: true, eyelets: true },
   sizes: ['S', 'M', 'L', 'XL'],
   quantityPerSize: { S: 10, M: 20, L: 20, XL: 10 },
   seamAllowanceMm: 10,
   notes: '',
+  adjust: {},
+  sizeChartOverrides: {},
+}
+
+/** Start a new style of another garment type, keeping order and print settings. */
+export function switchGarment(spec: GarmentSpec, garment: Garment): GarmentSpec {
+  if (spec.garment === garment) return spec
+  const untitled = /^Untitled /.test(spec.styleName)
+  return {
+    ...spec,
+    garment,
+    styleName: untitled ? `Untitled ${GARMENT_LABELS[garment]}` : spec.styleName,
+    sleeve: garment === 'tshirt' ? 'short' : 'long',
+    shellFabricId: DEFAULT_FABRIC[garment],
+    adjust: {},
+  }
 }
 
 /** Total production quantity across all ordered sizes. */
-export function totalQuantity(spec: GarmentSpec): number {
+export function totalQuantity(spec: Pick<GarmentSpec, 'sizes' | 'quantityPerSize'>): number {
   return spec.sizes.reduce((sum, s) => sum + (spec.quantityPerSize[s] ?? 0), 0)
 }

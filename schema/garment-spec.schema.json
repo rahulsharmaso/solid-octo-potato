@@ -4,17 +4,30 @@
   "properties": {
     "schemaVersion": {
       "type": "string",
-      "const": "0.1"
+      "const": "0.2"
     },
     "garment": {
       "type": "string",
-      "const": "hoodie"
+      "enum": [
+        "hoodie",
+        "tshirt",
+        "shirt",
+        "trousers"
+      ]
     },
     "styleName": {
       "type": "string",
       "minLength": 1,
       "maxLength": 60,
       "description": "Short style name for the tech pack, e.g. \"Monsoon AOP Hoodie\""
+    },
+    "sizeProfile": {
+      "type": "string",
+      "enum": [
+        "menswear",
+        "womenswear"
+      ],
+      "description": "Which base size chart to grade from"
     },
     "fit": {
       "type": "string",
@@ -24,53 +37,161 @@
         "relaxed",
         "oversized"
       ],
-      "description": "Overall body ease. oversized = streetwear drop-shoulder look"
+      "description": "Overall ease. oversized = streetwear look"
     },
-    "bodyLength": {
+    "length": {
       "type": "string",
       "enum": [
         "cropped",
         "regular",
         "long"
       ],
-      "description": "Body length below the waist"
+      "description": "Body length for tops; for trousers cropped = ankle, long = extra stack"
     },
-    "sleeveLength": {
+    "sleeve": {
       "type": "string",
       "enum": [
-        "regular",
+        "short",
         "long"
       ],
-      "description": "long = extra stack at the cuff"
+      "description": "Sleeve length for T-shirt and shirt. Hoodies are always long"
     },
-    "hood": {
+    "details": {
       "type": "object",
       "properties": {
-        "lined": {
-          "type": "boolean",
-          "description": "Self-lined hood (double layer)"
+        "hoodie": {
+          "type": "object",
+          "properties": {
+            "hoodLined": {
+              "type": "boolean"
+            },
+            "pocket": {
+              "type": "string",
+              "enum": [
+                "kangaroo",
+                "none"
+              ]
+            },
+            "ribbing": {
+              "type": "string",
+              "enum": [
+                "narrow",
+                "standard",
+                "wide"
+              ]
+            },
+            "drawcord": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "hoodLined",
+            "pocket",
+            "ribbing",
+            "drawcord"
+          ],
+          "additionalProperties": false
+        },
+        "tshirt": {
+          "type": "object",
+          "properties": {
+            "neckline": {
+              "type": "string",
+              "enum": [
+                "crew",
+                "scoop",
+                "deep"
+              ]
+            }
+          },
+          "required": [
+            "neckline"
+          ],
+          "additionalProperties": false
+        },
+        "shirt": {
+          "type": "object",
+          "properties": {
+            "hem": {
+              "type": "string",
+              "enum": [
+                "straight",
+                "curved",
+                "slashed"
+              ],
+              "description": "curved = shirt-tail hem"
+            },
+            "cuff": {
+              "type": "string",
+              "enum": [
+                "barrel",
+                "rounded",
+                "french"
+              ]
+            },
+            "boxPleat": {
+              "type": "boolean",
+              "description": "Box pleat at centre back"
+            },
+            "collar": {
+              "type": "string",
+              "enum": [
+                "narrow",
+                "classic",
+                "wide"
+              ]
+            }
+          },
+          "required": [
+            "hem",
+            "cuff",
+            "boxPleat",
+            "collar"
+          ],
+          "additionalProperties": false
+        },
+        "trousers": {
+          "type": "object",
+          "properties": {
+            "leg": {
+              "type": "string",
+              "enum": [
+                "slim",
+                "straight",
+                "wide"
+              ]
+            },
+            "backPockets": {
+              "type": "boolean"
+            },
+            "waistband": {
+              "type": "string",
+              "enum": [
+                "narrow",
+                "standard",
+                "wide"
+              ]
+            },
+            "beltLoops": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "leg",
+            "backPockets",
+            "waistband",
+            "beltLoops"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
-        "lined"
+        "hoodie",
+        "tshirt",
+        "shirt",
+        "trousers"
       ],
       "additionalProperties": false
-    },
-    "pocket": {
-      "type": "string",
-      "enum": [
-        "kangaroo",
-        "none"
-      ]
-    },
-    "ribbing": {
-      "type": "string",
-      "enum": [
-        "narrow",
-        "standard",
-        "wide"
-      ],
-      "description": "Height of waistband and cuff ribbing"
     },
     "shellFabricId": {
       "type": "string",
@@ -90,7 +211,7 @@
         "description": {
           "type": "string",
           "maxLength": 400,
-          "description": "Artwork/print brief in words. No logos or trademarks of other brands"
+          "description": "Artwork brief in words. No logos or trademarks of other brands"
         }
       },
       "required": [
@@ -106,23 +227,7 @@
         "type": "string",
         "maxLength": 40
       },
-      "description": "Main colours in plain words or hex"
-    },
-    "trims": {
-      "type": "object",
-      "properties": {
-        "drawcord": {
-          "type": "boolean"
-        },
-        "eyelets": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "drawcord",
-        "eyelets"
-      ],
-      "additionalProperties": false
+      "description": "Main garment colours in plain words or hex"
     },
     "sizes": {
       "minItems": 1,
@@ -174,32 +279,155 @@
       "type": "number",
       "minimum": 5,
       "maximum": 25,
-      "description": "Seam allowance on all sewn edges, mm. 10 is standard for overlock"
+      "description": "Seam allowance on all sewn edges, mm. 10 is standard"
     },
     "notes": {
       "type": "string",
       "maxLength": 600,
       "description": "Anything the customer said that does not fit a field above"
+    },
+    "artwork": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "none",
+            "motif",
+            "upload"
+          ],
+          "description": "motif = generated repeat print; upload = customer artwork image"
+        },
+        "motif": {
+          "type": "string",
+          "enum": [
+            "stripes",
+            "checks",
+            "dots",
+            "camo",
+            "waves",
+            "triangles",
+            "leaves",
+            "gradient"
+          ],
+          "description": "Repeat motif used when source is motif"
+        },
+        "palette": {
+          "minItems": 2,
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          },
+          "description": "Print colours as #rrggbb, background first"
+        },
+        "scaleMm": {
+          "type": "number",
+          "minimum": 10,
+          "maximum": 400,
+          "description": "Size of one repeat on the fabric, mm"
+        },
+        "angleDeg": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "placement": {
+          "type": "object",
+          "properties": {
+            "area": {
+              "type": "string",
+              "enum": [
+                "chest-center",
+                "chest-left",
+                "back-center",
+                "full-front"
+              ],
+              "description": "Where a placement print goes"
+            },
+            "widthMm": {
+              "type": "number",
+              "minimum": 40,
+              "maximum": 400
+            }
+          },
+          "required": [
+            "area",
+            "widthMm"
+          ],
+          "additionalProperties": false
+        },
+        "imageDataUrl": {
+          "description": "Uploaded artwork as a data URL",
+          "type": "string",
+          "maxLength": 3000000,
+          "pattern": "^data:image\\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$"
+        }
+      },
+      "required": [
+        "source",
+        "motif",
+        "palette",
+        "scaleMm",
+        "angleDeg",
+        "placement"
+      ],
+      "additionalProperties": false
+    },
+    "adjust": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "number"
+      }
+    },
+    "sizeChartOverrides": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "enum": [
+          "S",
+          "M",
+          "L",
+          "XL"
+        ]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
     }
   },
   "required": [
     "schemaVersion",
     "garment",
     "styleName",
+    "sizeProfile",
     "fit",
-    "bodyLength",
-    "sleeveLength",
-    "hood",
-    "pocket",
-    "ribbing",
+    "length",
+    "sleeve",
+    "details",
     "shellFabricId",
     "print",
     "colors",
-    "trims",
     "sizes",
     "quantityPerSize",
     "seamAllowanceMm",
-    "notes"
+    "notes",
+    "artwork",
+    "adjust",
+    "sizeChartOverrides"
   ],
   "additionalProperties": false
 }
