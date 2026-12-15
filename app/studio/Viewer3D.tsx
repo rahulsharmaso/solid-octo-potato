@@ -11,16 +11,18 @@ import type { GarmentSpec } from '@/lib/spec/schema'
 import { buildGarmentModel, type Decal, type GarmentModel } from '@/lib/three/model'
 import { Svg } from './ui'
 
-export type ViewCommand = { kind: 'front' | 'side' | 'back' | 'reset'; n: number }
+export type ViewCommand = { kind: 'front' | 'side' | 'back' | 'reset' | 'zoomIn' | 'zoomOut' | 'fit'; n: number }
 
 interface Props {
   spec: GarmentSpec
   turntable: boolean
   command: ViewCommand
   onUserTurn?: () => void
+  /** Zoom as a percentage of the framed view, reported as it changes. */
+  onZoom?: (pct: number) => void
 }
 
-const AZIMUTH = { front: 0, side: Math.PI / 2, back: Math.PI, reset: 0.45 }
+const AZIMUTH: Record<string, number> = { front: 0, side: Math.PI / 2, back: Math.PI, reset: 0.45 }
 
 function webglOk(): boolean {
   try {
@@ -146,6 +148,7 @@ interface Stage {
   sun: THREE.DirectionalLight
   goal: number | null
   radius: number
+  zoom: number | null
 }
 
 export default function Viewer3D(props: Props) {
@@ -154,6 +157,8 @@ export default function Viewer3D(props: Props) {
   const [supported, setSupported] = useState(true)
   const onUserTurn = useRef(props.onUserTurn)
   onUserTurn.current = props.onUserTurn
+  const onZoom = useRef(props.onZoom)
+  onZoom.current = props.onZoom
 
   // Scene, camera, lights and the render loop. Built once.
   useEffect(() => {
@@ -210,11 +215,12 @@ export default function Viewer3D(props: Props) {
     const garment = new THREE.Group()
     scene.add(garment)
 
-    const s: Stage = { renderer, scene, camera, controls, garment, ground, sun, goal: null, radius: 2500 }
+    const s: Stage = { renderer, scene, camera, controls, garment, ground, sun, goal: null, radius: 2500, zoom: null }
     stage.current = s
 
     controls.addEventListener('start', () => {
       s.goal = null
+      s.zoom = null
       onUserTurn.current?.()
     })
 
@@ -231,6 +237,7 @@ export default function Viewer3D(props: Props) {
 
     const offset = new THREE.Vector3()
     const sph = new THREE.Spherical()
+    let lastPct = 0
     renderer.setAnimationLoop(() => {
       if (s.goal !== null) {
         // Ease toward a preset view along the shortest way round.
@@ -247,7 +254,19 @@ export default function Viewer3D(props: Props) {
         offset.setFromSpherical(sph)
         camera.position.copy(controls.target).add(offset)
       }
+      if (s.zoom !== null) {
+        offset.copy(camera.position).sub(controls.target)
+        const r = offset.length()
+        const next = r + (s.zoom - r) * 0.2
+        if (Math.abs(s.zoom - r) < 1) s.zoom = null
+        camera.position.copy(controls.target).add(offset.setLength(next))
+      }
       controls.update()
+      const pct = Math.round((s.radius / camera.position.distanceTo(controls.target)) * 100)
+      if (pct !== lastPct) {
+        lastPct = pct
+        onZoom.current?.(pct)
+      }
       renderer.render(scene, camera)
     })
 
@@ -430,7 +449,16 @@ export default function Viewer3D(props: Props) {
   useEffect(() => {
     const s = stage.current
     if (!s || !props.command.n) return
-    s.goal = AZIMUTH[props.command.kind]
+    const k = props.command.kind
+    const r = s.camera.position.distanceTo(s.controls.target)
+    const clampR = (v: number) => Math.min(s.controls.maxDistance, Math.max(s.controls.minDistance, v))
+    if (k === 'zoomIn') s.zoom = clampR((s.zoom ?? r) / 1.25)
+    else if (k === 'zoomOut') s.zoom = clampR((s.zoom ?? r) * 1.25)
+    else if (k === 'fit') s.zoom = s.radius
+    else {
+      s.zoom = null
+      s.goal = AZIMUTH[k]
+    }
   }, [props.command])
 
   const fallback = useMemo(() => (supported ? '' : renderMockup(props.spec, { side: 'front', idPrefix: 'fallback' })), [supported, props.spec])

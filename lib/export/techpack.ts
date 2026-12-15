@@ -168,7 +168,7 @@ export async function renderTechPack(set: PatternSet, now = new Date()): Promise
   w.p('- Factory to test-import the DXF and confirm piece names, notches, grain lines and seam allowance.', 8)
   w.p('- Grading here is per-size redrafting from a size chart, not factory grade rules. Check the graded nest.', 8)
   if (spec.garment === 'hoodie') w.p('- Hood, neck binding and rib lengths to be confirmed on the first sample (rib stretch varies by supplier).', 8)
-  if (spec.garment === 'tshirt') w.p('- Neck binding length depends on the jersey stretch; confirm on the first sample.', 8)
+  if (spec.garment === 'tshirt') w.p('- Neckband length (85% of the neckline) to be confirmed on the first sample; rib stretch varies by supplier.', 8)
   if (spec.garment === 'shirt') w.p('- Confirm button size and spacing, and collar shape, on the first sample.', 8)
   if (spec.garment === 'trousers') w.p('- Confirm rise, seat and inseam on a fit model before grading the run.', 8)
 

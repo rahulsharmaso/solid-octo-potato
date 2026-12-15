@@ -15,16 +15,19 @@ With no `ANTHROPIC_API_KEY`, step 1 uses a simple keyword parser so the whole th
 
 ## The studio
 
-A plain, structured layout in the style of GitHub's interface: an app bar, underline tabs, a left sidebar and one main view. 3D work takes cues from [rauchg/vercel-nedo](https://github.com/rauchg/vercel-nedo). Light and dark follow the system setting.
+Light only. Four regions, each split from the next by a single line: a top bar, settings on the left, the canvas in the middle and the assistant on the right. The look is neutral greys, black primary buttons and one blue accent, set in Geist. 3D work takes cues from [rauchg/vercel-nedo](https://github.com/rauchg/vercel-nedo).
 
 - **Home.** Start a hoodie, T-shirt, shirt or trousers, or open one of your saved designs. Designs save as you work, in the browser.
-- **Tabs.** 3D view, Pattern and Measurements sit under the app bar. Only one shows at a time.
-- **3D view.** The garment in 3D, built from the size chart, fit and details. Drag to turn it all the way round, scroll to zoom, or use Front, Side, Back and Rotate. All-over prints show at their true repeat size; the hood, pocket, plackets and buttons are part of the model.
-- **Pattern.** Pattern pieces per size, all sizes stacked to check the grade, and the print layout.
+- **Top bar.** Design name on the left, a switch for 3D, Pattern and Measurements in the middle, and undo, redo, the assistant toggle and Export on the right.
+- **Left panel, Design tab.** The settings as sections: Garment, Shape, Fabric and colour, Print, Fit, Sizes. One is open at a time and each closed one shows its current value.
+- **Left panel, Pieces tab.** Every pattern piece of the current size with how many to cut, the material and an eye to hide it. Click a piece to select it on the pattern.
+- **3D canvas.** The garment built from the size chart, fit and details. Drag to turn it, scroll to zoom. The tool dock at the bottom has Front, Side, Back, Rotate and zoom.
+- **Pattern canvas.** Pieces for one size, all sizes stacked, or the print layout. Ctrl or Cmd and scroll zooms around the pointer, scroll or drag pans, click selects a piece.
 - **Measurements.** Finished measurements for every size.
-- **Sidebar** on the left holds the settings as sections: Garment, Shape, Fabric and colour, Print, Fit, Sizes. One section is open at a time, and each closed section shows its current value. Keys 1 to 6 open them, Ctrl or Cmd+Z undoes, with Shift to redo.
-- **Assistant** sits at the bottom of the sidebar, out of the way of the 3D view, and takes changes in plain words ("make it oversized with a leaf print").
-- **Export** in the top right has the downloads (tech pack, 1:1 PDF, DXF, SVG, print file, spec) and any pattern checks that need attention.
+- **Assistant** on the right takes changes in plain words ("make it oversized with a leaf print"). Enter sends, Shift+Enter adds a line, and every change can be undone.
+- **Export** in the top bar has the downloads (tech pack, 1:1 PDF, DXF, SVG, print file, spec) and any pattern checks that need attention.
+
+Shortcuts: 1 to 6 open the setting sections, Ctrl or Cmd+Z undoes (Shift to redo), + and - zoom, Shift+1 fits the view, / jumps to the assistant, Esc clears a selection.
 
 The studio shows no prices. Costing code stays in `lib/costing.ts` for later factory quotes, and the tech pack uses it only to work out fabric consumption.
 

@@ -1,14 +1,15 @@
 'use client'
 
 import dynamic from 'next/dynamic'
-import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import fabrics from '@/data/fabrics.json'
 import { COLOR_HEX, colourHex, renderMockup } from '@/lib/mockup'
-import type { PatternPreview } from '@/lib/service'
+import type { PatternPreview, PieceInfo } from '@/lib/service'
 import { DEFAULT_SPEC, GARMENT_LABELS, GARMENTS, type Garment, type GarmentSpec, type Size, switchGarment, totalQuantity } from '@/lib/spec/schema'
 import { ExportMenu, Measurements } from './files'
 import { loadCurrent, loadDesigns, newId, type SavedDesign, saveDesigns } from './library'
 import { FitPanel, GarmentPanel, MaterialPanel, PrintPanel, ShapePanel, SizesPanel, shortName } from './panels'
+import PatternCanvas, { type CanvasCommand } from './PatternCanvas'
 import { Svg } from './ui'
 import type { ViewCommand } from './Viewer3D'
 
@@ -29,7 +30,6 @@ const I = (d: string) => (
 )
 
 const ICONS = {
-  home: I('M3 9.5L10 3.5l7 6M5 8v8.5h3.8v-5h2.4v5H15V8'),
   undo: I('M7 5L3 9l4 4M3 9h9a4.5 4.5 0 010 9h-2'),
   redo: I('M13 5l4 4-4 4M17 9H8a4.5 4.5 0 000 9h2'),
   chevron: I('M7.5 5l5 5-5 5'),
@@ -39,7 +39,12 @@ const ICONS = {
   turn: I('M16 10a6 6 0 11-2-4.5M14 2.5v3h3'),
   send: I('M10 16V4M5 9l5-5 5 5'),
   trash: I('M5 6h10M8 6V4h4v2M6.5 6l.7 10h5.6l.7-10'),
-  plus: I('M10 4v12M4 10h12'),
+  chat: I('M3.5 4.5h13v9h-7l-4 3v-3h-2z'),
+  close: I('M5 5l10 10M15 5L5 15'),
+  minus: I('M5 10h10'),
+  plus: I('M10 5v10M5 10h10'),
+  eye: I('M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10zM10 12.3a2.3 2.3 0 100-4.6 2.3 2.3 0 000 4.6z'),
+  eyeOff: I('M3 3l14 14M8.2 5a8 8 0 011.8-.5c5 0 8 5.5 8 5.5a14 14 0 01-2.3 3M12.4 15.1A7.6 7.6 0 0110 15.5C5 15.5 2 10 2 10a14 14 0 013.1-3.6'),
 }
 
 const SECTIONS: { id: Section; label: string; key: string }[] = [
@@ -50,6 +55,15 @@ const SECTIONS: { id: Section; label: string; key: string }[] = [
   { id: 'fit', label: 'Fit', key: '5' },
   { id: 'sizes', label: 'Sizes', key: '6' },
 ]
+
+const MATERIAL: Record<string, string> = { shell: 'Main', lining: 'Lining', rib: 'Rib', pocketing: 'Pocketing', interfacing: 'Interfacing' }
+
+const PROMPTS: Record<Garment, string[]> = {
+  tshirt: ['Make it oversized with a scoop neck', 'Switch to heavyweight cotton in black', 'Add a small chest print'],
+  hoodie: ['Make it cropped with wide ribbing', 'Remove the kangaroo pocket', 'Oversized fit in grey marl'],
+  shirt: ['Short sleeves with a curved hem', 'Wide collar and french cuffs', 'Use a light linen in white'],
+  trousers: ['Wide leg with a relaxed fit', 'Remove the belt loops', 'Crop the length'],
+}
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
@@ -148,12 +162,19 @@ export function Studio() {
   )
 }
 
-function Brand() {
-  return (
-    <span className="brand">
+function Brand(props: { onClick?: () => void }) {
+  const inner = (
+    <>
       <span className="brand-mark" aria-hidden="true" />
-      Chat to Pattern
-    </span>
+      <span className="brand-name">Chat to Pattern</span>
+    </>
+  )
+  return props.onClick ? (
+    <button type="button" className="brand" onClick={props.onClick} aria-label="All designs" title="All designs">
+      {inner}
+    </button>
+  ) : (
+    <span className="brand">{inner}</span>
   )
 }
 
@@ -161,14 +182,16 @@ function Home(props: { ready: boolean; designs: SavedDesign[]; onCreate: (g: Gar
   const templates = useMemo(() => Object.fromEntries(GARMENTS.map((g) => [g, renderMockup(switchGarment(DEFAULT_SPEC, g), { side: 'front', idPrefix: `tpl-${g}` })])) as Record<Garment, string>, [])
   return (
     <div className="page">
-      <header className="appbar">
+      <header className="topbar">
         <Brand />
       </header>
       <main className="container">
-        <section className="box" aria-labelledby="new-title">
-          <div className="box-header">
-            <h2 id="new-title">New design</h2>
-          </div>
+        <h1 className="page-title">Designs</h1>
+
+        <section aria-labelledby="new-title">
+          <h2 id="new-title" className="section-title">
+            Start a new design
+          </h2>
           <div className="template-grid">
             {GARMENTS.map((g) => (
               <button key={g} type="button" className="template" onClick={() => props.onCreate(g)}>
@@ -179,11 +202,10 @@ function Home(props: { ready: boolean; designs: SavedDesign[]; onCreate: (g: Gar
           </div>
         </section>
 
-        <section className="box" aria-labelledby="recent-title">
-          <div className="box-header">
-            <h2 id="recent-title">Your designs</h2>
-            {props.ready ? <span className="counter">{props.designs.length}</span> : null}
-          </div>
+        <section aria-labelledby="recent-title">
+          <h2 id="recent-title" className="section-title">
+            Recent {props.ready && props.designs.length ? <span className="muted">{props.designs.length}</span> : null}
+          </h2>
           {props.ready && props.designs.length ? (
             <ul className="design-list">
               {props.designs.map((d) => (
@@ -214,18 +236,27 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
   const [past, setPast] = useState<GarmentSpec[]>([])
   const [future, setFuture] = useState<GarmentSpec[]>([])
   const [tab, setTab] = useState<Tab>('3d')
+  const [leftTab, setLeftTab] = useState<'design' | 'pieces'>('design')
   const [section, setSection] = useState<Section | null>('garment')
   const [sheet, setSheet] = useState<Sheet>('M')
   const [preview, setPreview] = useState<PatternPreview | null>(null)
   const [drafting, setDrafting] = useState(false)
   const [turntable, setTurntable] = useState(true)
   const [command, setCommand] = useState<ViewCommand>({ kind: 'reset', n: 0 })
+  const [canvasCmd, setCanvasCmd] = useState<CanvasCommand>({ kind: 'fit', n: 0 })
+  const [zoom3d, setZoom3d] = useState(100)
+  const [zoom2d, setZoom2d] = useState(100)
+  const [hidden, setHidden] = useState<string[]>([])
+  const [selected, setSelected] = useState<string | null>(null)
+  const [chatOpen, setChatOpen] = useState(true)
   const [chat, setChat] = useState<ChatMsg[]>([])
   const [busy, setBusy] = useState(false)
 
   const specRef = useRef(spec)
-  specRef.current = spec
   const lastEdit = useRef(0)
+  useEffect(() => {
+    specRef.current = spec
+  }, [spec])
   const update = useCallback((fn: (s: GarmentSpec) => GarmentSpec) => {
     const prev = specRef.current
     const next = fn(prev)
@@ -287,12 +318,32 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
     }
   }, [spec])
 
-  useEffect(() => {
-    if (sheet === 'nest') return
-    if (sheet === 'print' && spec.print.method !== 'none') return
-    if (sheet !== 'print' && spec.sizes.includes(sheet)) return
-    setSheet(spec.sizes[Math.floor(spec.sizes.length / 2)])
-  }, [spec.sizes, spec.print.method, sheet])
+  const middle = spec.sizes[Math.floor(spec.sizes.length / 2)]
+  // A sheet that no longer exists (size removed, print turned off) falls back to the middle size.
+  const shownSheet: Sheet = sheet === 'nest' || (sheet === 'print' ? spec.print.method !== 'none' : spec.sizes.includes(sheet)) ? sheet : middle
+  const pieceSize = shownSheet === 'nest' || shownSheet === 'print' ? middle : shownSheet
+  const pieces: PieceInfo[] = preview?.sizes?.find((s) => s.size === pieceSize)?.pieces ?? []
+  const pieceIds = new Set(pieces.map((p) => p.id))
+  const hiddenNow = hidden.filter((h) => pieceIds.has(h))
+  const selectedNow = selected && pieceIds.has(selected) ? selected : null
+  const selectedPiece = pieces.find((p) => p.id === selectedNow)
+
+  const view = (kind: ViewCommand['kind']) => {
+    if (kind !== 'zoomIn' && kind !== 'zoomOut' && kind !== 'fit') setTurntable(false)
+    setCommand((c) => ({ kind, n: c.n + 1 }))
+  }
+  const zoom = useCallback(
+    (kind: 'zoomIn' | 'zoomOut' | 'fit') => {
+      if (tab === '3d') setCommand((c) => ({ kind, n: c.n + 1 }))
+      else if (tab === 'pattern') setCanvasCmd((c) => ({ kind, n: c.n + 1 }))
+    },
+    [tab],
+  )
+
+  const focusChat = useCallback(() => {
+    setChatOpen(true)
+    requestAnimationFrame(() => document.getElementById('prompt')?.focus())
+  }, [])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -307,12 +358,27 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
         return
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.shiftKey && e.code === 'Digit1') {
+        e.preventDefault()
+        zoom('fit')
+        return
+      }
+      if (e.key === '+' || e.key === '=') return zoom('zoomIn')
+      if (e.key === '-' || e.key === '_') return zoom('zoomOut')
+      if (e.key === '/') {
+        e.preventDefault()
+        return focusChat()
+      }
+      if (e.key === 'Escape') return setSelected(null)
       const t = SECTIONS.find((x) => x.key === e.key)
-      if (t) setSection((cur) => (cur === t.id ? null : t.id))
+      if (t) {
+        setLeftTab('design')
+        setSection((cur) => (cur === t.id ? null : t.id))
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [undo, redo])
+  }, [undo, redo, zoom, focusChat])
 
   async function send(text: string) {
     const turns: ChatMsg[] = [...chat, { role: 'user', content: text }]
@@ -334,35 +400,53 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
     }
   }
 
-  const view = (kind: ViewCommand['kind']) => {
-    setTurntable(false)
-    setCommand((c) => ({ kind, n: c.n + 1 }))
+  const pickPiece = (pid: string) => {
+    setSelected(pid)
+    setHidden((h) => h.filter((x) => x !== pid))
+    setTab('pattern')
+    if (shownSheet === 'nest' || shownSheet === 'print') setSheet(pieceSize)
   }
+  const toggleHidden = (pid: string) => setHidden((h) => (h.includes(pid) ? h.filter((x) => x !== pid) : [...h, pid]))
 
-  const current = preview?.sizes?.find((s) => s.size === sheet)
+  const current = preview?.sizes?.find((s) => s.size === shownSheet)
   const errors = preview?.issues?.filter((i) => i.level === 'error') ?? []
-  const pieceCount = preview?.sizes?.[0]?.pieceCount
+  const sheetMarkup = shownSheet === 'nest' ? preview?.nestSvg : shownSheet === 'print' ? preview?.printSvg : current?.svg
 
-  const TABS: { id: Tab; label: string; icon: ReactNode; count?: number }[] = [
-    { id: '3d', label: '3D view', icon: ICONS.cube },
-    { id: 'pattern', label: 'Pattern', icon: ICONS.pattern, count: pieceCount },
+  const VIEWS: { id: Tab; label: string; icon: ReactNode }[] = [
+    { id: '3d', label: '3D', icon: ICONS.cube },
+    { id: 'pattern', label: 'Pattern', icon: ICONS.pattern },
     { id: 'measurements', label: 'Measurements', icon: ICONS.ruler },
   ]
 
+  const zoomControls = (pct: number) => (
+    <div className="dock-group" role="group" aria-label="Zoom">
+      <button type="button" className="dock-btn" onClick={() => zoom('zoomOut')} aria-label="Zoom out" title="Zoom out (−)">
+        {ICONS.minus}
+      </button>
+      <button type="button" className="dock-btn dock-pct" onClick={() => zoom('fit')} title="Zoom to fit (Shift+1)">
+        {pct}%
+      </button>
+      <button type="button" className="dock-btn" onClick={() => zoom('zoomIn')} aria-label="Zoom in" title="Zoom in (+)">
+        {ICONS.plus}
+      </button>
+    </div>
+  )
+
   return (
     <div className="editor">
-      <header className="appbar">
-        <button type="button" className="btn-icon" onClick={props.onHome} aria-label="All designs" title="All designs">
-          {ICONS.home}
-        </button>
-        <nav className="crumbs" aria-label="Breadcrumb">
-          <button type="button" className="crumb-link" onClick={props.onHome}>
-            Designs
-          </button>
-          <span className="crumb-sep" aria-hidden="true">
+      <header className="topbar">
+        <div className="topbar-start">
+          <Brand onClick={props.onHome} />
+          <span className="slash" aria-hidden="true">
             /
           </span>
-          <label className="crumb-name">
+          <button type="button" className="crumb" onClick={props.onHome}>
+            Designs
+          </button>
+          <span className="slash" aria-hidden="true">
+            /
+          </span>
+          <label className="name-field">
             <span className="sr-only">Design name</span>
             <input
               value={spec.styleName}
@@ -374,186 +458,286 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
               }}
             />
           </label>
-        </nav>
-        <div className="appbar-end">
-          <div className="btn-group" role="group" aria-label="History">
-            <button type="button" className="btn" onClick={undo} disabled={!past.length} aria-label="Undo" title="Undo">
-              {ICONS.undo}
+        </div>
+
+        <div className="switch" role="tablist" aria-label="View">
+          {VIEWS.map((v) => (
+            <button key={v.id} type="button" role="tab" aria-selected={tab === v.id} className="switch-btn" onClick={() => setTab(v.id)}>
+              {v.icon}
+              <span>{v.label}</span>
             </button>
-            <button type="button" className="btn" onClick={redo} disabled={!future.length} aria-label="Redo" title="Redo">
-              {ICONS.redo}
-            </button>
-          </div>
+          ))}
+        </div>
+
+        <div className="topbar-end">
+          <button type="button" className="btn-icon" onClick={undo} disabled={!past.length} aria-label="Undo" title="Undo (Ctrl+Z)">
+            {ICONS.undo}
+          </button>
+          <button type="button" className="btn-icon" onClick={redo} disabled={!future.length} aria-label="Redo" title="Redo (Ctrl+Shift+Z)">
+            {ICONS.redo}
+          </button>
+          <span className="topbar-sep" aria-hidden="true" />
+          <button type="button" className={`btn-icon${chatOpen ? ' on' : ''}`} aria-pressed={chatOpen} onClick={() => setChatOpen((o) => !o)} aria-label="Assistant" title="Assistant (/)">
+            {ICONS.chat}
+          </button>
           <ExportMenu spec={spec} preview={preview} onToast={props.onToast} />
         </div>
       </header>
 
-      <nav className="tabnav" aria-label="Views">
-        <div role="tablist" className="tabnav-tabs">
-          {TABS.map((t) => (
-            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className="tabnav-tab" onClick={() => setTab(t.id)}>
-              {t.icon}
-              {t.label}
-              {t.count ? <span className="counter">{t.count}</span> : null}
+      <div className={`workspace${chatOpen ? ' with-chat' : ''}`}>
+        <aside className="panel panel-left" aria-label="Design settings">
+          <div className="panel-tabs" role="tablist" aria-label="Panel">
+            <button type="button" role="tab" aria-selected={leftTab === 'design'} className="panel-tab" onClick={() => setLeftTab('design')}>
+              Design
             </button>
-          ))}
-        </div>
-      </nav>
-
-      <div className="workspace">
-        <aside className="sidebar" aria-label="Design settings">
-          <div className="sidebar-scroll">
-            {SECTIONS.map((s) => {
-              const open = section === s.id
-              return (
-                <section key={s.id} className={`side-section${open ? ' open' : ''}`}>
-                  <h2>
-                    <button type="button" className="side-head" aria-expanded={open} aria-controls={`panel-${s.id}`} onClick={() => setSection(open ? null : s.id)}>
-                      <span className="side-chevron">{ICONS.chevron}</span>
-                      <span className="side-title">{s.label}</span>
-                      <span className="side-value">{summary(s.id, spec)}</span>
-                    </button>
-                  </h2>
-                  {open ? (
-                    <div className="side-body" id={`panel-${s.id}`}>
-                      {s.id === 'garment' ? <GarmentPanel spec={spec} update={update} /> : null}
-                      {s.id === 'shape' ? <ShapePanel spec={spec} update={update} /> : null}
-                      {s.id === 'material' ? <MaterialPanel spec={spec} update={update} /> : null}
-                      {s.id === 'print' ? <PrintPanel spec={spec} update={update} /> : null}
-                      {s.id === 'fit' ? <FitPanel spec={spec} update={update} /> : null}
-                      {s.id === 'sizes' ? <SizesPanel spec={spec} update={update} /> : null}
-                    </div>
-                  ) : null}
-                </section>
-              )
-            })}
+            <button type="button" role="tab" aria-selected={leftTab === 'pieces'} className="panel-tab" onClick={() => setLeftTab('pieces')}>
+              Pieces {pieces.length ? <span className="count">{pieces.length}</span> : null}
+            </button>
           </div>
-          <Assistant chat={chat} busy={busy} garment={spec.garment} onSend={send} />
+          <div className="panel-scroll">
+            {leftTab === 'design' ? (
+              SECTIONS.map((s) => {
+                const open = section === s.id
+                return (
+                  <section key={s.id} className={`side-section${open ? ' open' : ''}`}>
+                    <h2>
+                      <button type="button" className="side-head" aria-expanded={open} aria-controls={`panel-${s.id}`} onClick={() => setSection(open ? null : s.id)}>
+                        <span className="side-chevron">{ICONS.chevron}</span>
+                        <span className="side-title">{s.label}</span>
+                        <span className="side-value">{summary(s.id, spec)}</span>
+                      </button>
+                    </h2>
+                    {open ? (
+                      <div className="side-body" id={`panel-${s.id}`}>
+                        {s.id === 'garment' ? <GarmentPanel spec={spec} update={update} /> : null}
+                        {s.id === 'shape' ? <ShapePanel spec={spec} update={update} /> : null}
+                        {s.id === 'material' ? <MaterialPanel spec={spec} update={update} /> : null}
+                        {s.id === 'print' ? <PrintPanel spec={spec} update={update} /> : null}
+                        {s.id === 'fit' ? <FitPanel spec={spec} update={update} /> : null}
+                        {s.id === 'sizes' ? <SizesPanel spec={spec} update={update} /> : null}
+                      </div>
+                    ) : null}
+                  </section>
+                )
+              })
+            ) : (
+              <PieceList pieces={pieces} size={pieceSize} hidden={hiddenNow} selected={selectedNow} onPick={pickPiece} onToggle={toggleHidden} />
+            )}
+          </div>
         </aside>
 
-        <main className="stage">
+        <main className="canvas">
           {tab === '3d' ? (
             <>
-              <div className="toolbar">
-                <div className="btn-group" role="group" aria-label="Camera">
-                  <button type="button" className="btn" onClick={() => view('front')}>
+              <div className="canvas-fill">
+                <Viewer3D spec={spec} turntable={turntable} command={command} onUserTurn={() => setTurntable(false)} onZoom={setZoom3d} />
+              </div>
+              <div className="dock" role="toolbar" aria-label="3D view">
+                <div className="dock-group" role="group" aria-label="Camera">
+                  <button type="button" className="dock-btn" onClick={() => view('front')}>
                     Front
                   </button>
-                  <button type="button" className="btn" onClick={() => view('side')}>
+                  <button type="button" className="dock-btn" onClick={() => view('side')}>
                     Side
                   </button>
-                  <button type="button" className="btn" onClick={() => view('back')}>
+                  <button type="button" className="dock-btn" onClick={() => view('back')}>
                     Back
                   </button>
                 </div>
-                <button type="button" className={`btn${turntable ? ' selected' : ''}`} aria-pressed={turntable} onClick={() => setTurntable((t) => !t)}>
+                <span className="dock-sep" aria-hidden="true" />
+                <button type="button" className={`dock-btn${turntable ? ' on' : ''}`} aria-pressed={turntable} onClick={() => setTurntable((t) => !t)} title="Turn the garment slowly">
                   {ICONS.turn}
                   Rotate
                 </button>
-                <span className="toolbar-note">Drag to turn, scroll to zoom</span>
-              </div>
-              <div className="stage-body viewer-wrap">
-                <Viewer3D spec={spec} turntable={turntable} command={command} onUserTurn={() => setTurntable(false)} />
+                <span className="dock-sep" aria-hidden="true" />
+                {zoomControls(zoom3d)}
               </div>
             </>
           ) : null}
 
           {tab === 'pattern' ? (
             <>
-              <div className="toolbar">
-                <div className="btn-group" role="radiogroup" aria-label="Size">
+              {errors.length ? (
+                <ul className="canvas-notes">
+                  {errors.map((e) => (
+                    <li key={e.code + e.message} className="note error">
+                      {e.message}
+                    </li>
+                  ))}
+                </ul>
+              ) : sheetMarkup ? (
+                <PatternCanvas
+                  markup={sheetMarkup}
+                  label={shownSheet === 'nest' ? 'Pattern in every size, stacked' : shownSheet === 'print' ? 'Print layout' : `Pattern pieces, size ${shownSheet}`}
+                  sheetKey={String(shownSheet)}
+                  hidden={hiddenNow}
+                  selected={selectedNow}
+                  onSelect={setSelected}
+                  command={canvasCmd}
+                  onZoom={setZoom2d}
+                  busy={drafting}
+                />
+              ) : (
+                <div className="canvas-centre">
+                  <span className="spinner" aria-label="Drafting" />
+                </div>
+              )}
+              {selectedPiece && shownSheet !== 'nest' && shownSheet !== 'print' ? (
+                <div className="canvas-chip" role="status">
+                  <strong>{selectedPiece.name}</strong>
+                  <span className="muted">
+                    Cut {selectedPiece.quantity}
+                    {selectedPiece.onFold ? ' on fold' : ''} · {MATERIAL[selectedPiece.material] ?? selectedPiece.material}
+                  </span>
+                  <button type="button" className="btn-icon small" onClick={() => setSelected(null)} aria-label="Clear selection" title="Clear selection (Esc)">
+                    {ICONS.close}
+                  </button>
+                </div>
+              ) : null}
+              <div className="dock" role="toolbar" aria-label="Pattern view">
+                <div className="dock-group" role="radiogroup" aria-label="Size">
                   {spec.sizes.map((z) => (
-                    <button key={z} type="button" role="radio" aria-checked={sheet === z} className={`btn${sheet === z ? ' selected' : ''}`} onClick={() => setSheet(z)}>
+                    <button key={z} type="button" role="radio" aria-checked={shownSheet === z} className={`dock-btn${shownSheet === z ? ' on' : ''}`} onClick={() => setSheet(z)}>
                       {z}
                     </button>
                   ))}
                 </div>
-                <div className="btn-group" role="radiogroup" aria-label="Sheet">
-                  <button type="button" role="radio" aria-checked={sheet === 'nest'} className={`btn${sheet === 'nest' ? ' selected' : ''}`} onClick={() => setSheet('nest')}>
+                <span className="dock-sep" aria-hidden="true" />
+                <div className="dock-group" role="radiogroup" aria-label="Sheet">
+                  <button type="button" role="radio" aria-checked={shownSheet === 'nest'} className={`dock-btn${shownSheet === 'nest' ? ' on' : ''}`} onClick={() => setSheet('nest')}>
                     All sizes
                   </button>
                   {spec.print.method !== 'none' ? (
-                    <button type="button" role="radio" aria-checked={sheet === 'print'} className={`btn${sheet === 'print' ? ' selected' : ''}`} onClick={() => setSheet('print')}>
-                      Print layout
+                    <button type="button" role="radio" aria-checked={shownSheet === 'print'} className={`dock-btn${shownSheet === 'print' ? ' on' : ''}`} onClick={() => setSheet('print')}>
+                      Print
                     </button>
                   ) : null}
                 </div>
+                <span className="dock-sep" aria-hidden="true" />
+                {zoomControls(zoom2d)}
                 {drafting ? <span className="spinner small" aria-label="Drafting" /> : null}
-              </div>
-              <div className={`stage-body paper${drafting ? ' busy' : ''}`}>
-                {errors.length ? (
-                  <ul className="flash-list">
-                    {errors.map((e) => (
-                      <li key={e.code + e.message} className="flash error">
-                        {e.message}
-                      </li>
-                    ))}
-                  </ul>
-                ) : sheet === 'nest' && preview?.nestSvg ? (
-                  <Svg markup={preview.nestSvg} label="Pattern in every size, stacked" />
-                ) : sheet === 'print' && preview?.printSvg ? (
-                  <Svg markup={preview.printSvg} label="Print layout" />
-                ) : current ? (
-                  <Svg markup={current.svg} label={`Pattern pieces, size ${current.size}`} />
-                ) : (
-                  <span className="spinner" aria-label="Drafting" />
-                )}
               </div>
             </>
           ) : null}
 
           {tab === 'measurements' ? (
-            <div className="stage-body page-scroll">
-              <div className="box">
-                <div className="box-header">
+            <div className="canvas-scroll">
+              <div className="card">
+                <div className="card-head">
                   <h2>Finished garment measurements</h2>
-                  <span className="muted">cm</span>
+                  <span className="muted small">cm</span>
                 </div>
                 {preview?.pom?.length ? <Measurements preview={preview} /> : <p className="blank">{errors.length ? errors[0].message : 'Drafting…'}</p>}
               </div>
             </div>
           ) : null}
         </main>
+
+        {chatOpen ? <Assistant chat={chat} busy={busy} garment={spec.garment} onSend={send} onClear={() => setChat([])} onClose={() => setChatOpen(false)} /> : null}
       </div>
     </div>
   )
 }
 
-function Assistant(props: { chat: ChatMsg[]; busy: boolean; garment: Garment; onSend: (t: string) => void }) {
+function PieceList(props: { pieces: PieceInfo[]; size: Size; hidden: string[]; selected: string | null; onPick: (id: string) => void; onToggle: (id: string) => void }) {
+  if (!props.pieces.length) return <p className="blank">Drafting the pattern…</p>
+  const total = props.pieces.reduce((n, p) => n + p.quantity, 0)
+  return (
+    <div className="pieces">
+      <p className="pieces-head muted small">
+        Size {props.size} · {props.pieces.length} pieces, {total} to cut
+      </p>
+      <ul className="piece-list">
+        {props.pieces.map((p) => {
+          const off = props.hidden.includes(p.id)
+          return (
+            <li key={p.id} className={`piece-row${props.selected === p.id ? ' on' : ''}${off ? ' off' : ''}`}>
+              <button type="button" className="piece-open" onClick={() => props.onPick(p.id)}>
+                <span className="piece-name">{p.name}</span>
+                <span className="piece-meta">
+                  ×{p.quantity}
+                  {p.onFold ? ' fold' : ''}
+                </span>
+                <span className={`tag tag-${p.material}`}>{MATERIAL[p.material] ?? p.material}</span>
+              </button>
+              <button type="button" className="btn-icon small" onClick={() => props.onToggle(p.id)} aria-pressed={!off} aria-label={off ? `Show ${p.name}` : `Hide ${p.name}`} title={off ? 'Show' : 'Hide'}>
+                {off ? ICONS.eyeOff : ICONS.eye}
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+function Assistant(props: { chat: ChatMsg[]; busy: boolean; garment: Garment; onSend: (t: string) => void; onClear: () => void; onClose: () => void }) {
   const [draft, setDraft] = useState('')
   const log = useRef<HTMLDivElement>(null)
   useEffect(() => {
     log.current?.scrollTo({ top: log.current.scrollHeight })
   }, [props.chat, props.busy])
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
+  const submit = (e?: FormEvent) => {
+    e?.preventDefault()
     const t = draft.trim()
     if (!t || props.busy) return
     props.onSend(t)
     setDraft('')
   }
+  const onKey = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      submit()
+    }
+  }
+  const empty = !props.chat.length && !props.busy
   return (
-    <section className="assistant" aria-label="Assistant">
-      <div className="assistant-head">Assistant</div>
-      {props.chat.length || props.busy ? (
-        <div className="assistant-log" ref={log} aria-live="polite">
-          {props.chat.slice(-6).map((m, i) => (
+    <aside className="panel panel-right" aria-label="Assistant">
+      <div className="panel-head">
+        <h2 className="panel-title">Assistant</h2>
+        <div className="panel-actions">
+          <button type="button" className="btn-icon small" onClick={props.onClear} disabled={!props.chat.length || props.busy} aria-label="Clear the conversation" title="Clear">
+            {ICONS.trash}
+          </button>
+          <button type="button" className="btn-icon small" onClick={props.onClose} aria-label="Close the assistant" title="Close">
+            {ICONS.close}
+          </button>
+        </div>
+      </div>
+      <div className="chat-log" ref={log} aria-live="polite">
+        {empty ? (
+          <div className="chat-empty">
+            <p>Describe a change in plain words. It is applied to this design, and you can undo it like any other edit.</p>
+            <div className="prompts">
+              {PROMPTS[props.garment].map((p) => (
+                <button key={p} type="button" className="prompt" onClick={() => props.onSend(p)}>
+                  {p}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          props.chat.map((m, i) => (
             <p key={i} className={`msg ${m.role}`}>
               {m.content}
             </p>
-          ))}
-          {props.busy ? <span className="spinner small" aria-label="Working" /> : null}
-        </div>
-      ) : null}
-      <form className="assistant-form" onSubmit={submit}>
+          ))
+        )}
+        {props.busy ? (
+          <p className="msg assistant">
+            <span className="spinner small" aria-label="Working" />
+          </p>
+        ) : null}
+      </div>
+      <form className="composer" onSubmit={submit}>
         <label htmlFor="prompt" className="sr-only">
           Describe a change
         </label>
-        <input id="prompt" className="input" value={draft} autoComplete="off" placeholder={`Describe a change to the ${GARMENT_LABELS[props.garment].toLowerCase()}`} onChange={(e) => setDraft(e.target.value)} />
-        <button type="submit" className="btn btn-primary" disabled={props.busy || !draft.trim()} aria-label="Send">
+        <textarea id="prompt" rows={3} value={draft} placeholder={`Describe a change to the ${GARMENT_LABELS[props.garment].toLowerCase()}`} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKey} />
+        <button type="submit" className="send" disabled={props.busy || !draft.trim()} aria-label="Send" title="Send (Enter)">
           {ICONS.send}
         </button>
       </form>
-    </section>
+    </aside>
   )
 }

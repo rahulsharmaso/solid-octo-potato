@@ -30,7 +30,7 @@ export function renderSizeSvg(set: PatternSet, sized: SizedPattern, maxWidth = 1
   )
   for (const pl of layout.placed) {
     const p = pl.piece
-    out.push(`<g id="${p.id}-${p.size}">`)
+    out.push(`<g id="${p.id}-${p.size}" class="piece" data-piece="${p.id}">`)
     out.push(`<polygon class="cut" points="${poly(p.cutLine, pl.dx, pl.dy)}"/>`)
     out.push(`<polygon class="sew" points="${poly(p.sewLine, pl.dx, pl.dy)}"/>`)
     for (const l of p.internalLines) out.push(`<polyline class="internal" points="${poly(l, pl.dx, pl.dy)}"/>`)

@@ -73,10 +73,10 @@ export function sizeChartSource(spec: Pick<GarmentSpec, 'sizeProfile'>): string 
 }
 
 // FreeSewing part objects are untyped JS; read only what we need.
-interface FsPath {
+export interface FsPath {
   ops: PathOp[]
 }
-interface FsPart {
+export interface FsPart {
   paths: Record<string, FsPath>
   snippets: Record<string, { def: string; anchor: Pt }>
   points: Record<string, Pt>
@@ -164,6 +164,52 @@ function buildPiece(part: FsPart, rule: PartRule, size: Size, sa: number): Piece
   }
 }
 
+/** A plain strip, such as a rib neckband, sized from the draft rather than drafted by FreeSewing. */
+export interface StripRule {
+  id: string
+  name: string
+  material: Material
+  quantity: number
+  /** Sew-line length along the strip, mm */
+  length: number
+  /** Sew-line width across the strip (folded bands: twice the finished width), mm */
+  width: number
+}
+
+function stripPiece(rule: StripRule, size: Size, sa: number): Piece {
+  const { length: l, width: w } = rule
+  const sew: Pt[] = [
+    { x: 0, y: 0 },
+    { x: l, y: 0 },
+    { x: l, y: w },
+    { x: 0, y: w },
+  ]
+  // Quarter marks on the joining edge, so the band is stretched evenly onto the neckline.
+  const notches: Notch[] = [0.25, 0.5, 0.75].map((f) => ({ at: { x: l * f, y: 0 }, normal: { x: 0, y: -1 } }))
+  return {
+    id: rule.id,
+    name: rule.name,
+    size,
+    material: rule.material,
+    quantity: rule.quantity,
+    unfolded: false,
+    onFold: false,
+    mirrorPair: false,
+    sewLine: sew,
+    cutLine: offsetPolygon(sew, sa),
+    // Wales run across the band, so the stretch goes around the neck.
+    grainline: [
+      { x: l * 0.1, y: w * 0.2 },
+      { x: l * 0.1, y: w * 0.8 },
+    ],
+    notches,
+    internalLines: [],
+    buttons: 0,
+    buttonholes: 0,
+    printed: rule.material === 'shell',
+  }
+}
+
 /** Draft one size with the garment's FreeSewing design and convert parts into production pieces. */
 export function draftSize(spec: GarmentSpec, size: Size): SizedPattern {
   const def = garmentDef(spec.garment)
@@ -187,6 +233,7 @@ export function draftSize(spec: GarmentSpec, size: Size): SizedPattern {
     }
     pieces.push(buildPiece(part, rule, size, spec.seamAllowanceMm))
   }
+  for (const strip of def.strips?.(spec, parts) ?? []) pieces.push(stripPiece(strip, size, spec.seamAllowanceMm))
   return { size, measurements, options, pieces, warnings }
 }
 

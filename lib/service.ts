@@ -8,13 +8,22 @@ import { type Pom, pointsOfMeasure } from './pom'
 import type { GarmentSpec, Size } from './spec/schema'
 import { hasErrors, type Issue, validatePattern, validateSpec } from './validate'
 
+/** One pattern piece as the studio lists it. The id matches data-piece in the sheet SVG. */
+export interface PieceInfo {
+  id: string
+  name: string
+  quantity: number
+  material: string
+  onFold: boolean
+}
+
 export interface PatternPreview {
   ok: boolean
   issues: Issue[]
   spec?: GarmentSpec
   engine?: string
   pom?: Pom[]
-  sizes?: { size: Size; svg: string; pieceCount: number; warnings: string[] }[]
+  sizes?: { size: Size; svg: string; pieceCount: number; warnings: string[]; pieces: PieceInfo[] }[]
   nestSvg?: string
   nestPiece?: string
   printSvg?: string
@@ -39,7 +48,7 @@ export function previewPattern(input: unknown): PatternPreview {
     spec: set.spec,
     engine: set.engine,
     pom: pointsOfMeasure(set.sizes, set.spec.garment),
-    sizes: set.sizes.map((s) => ({ size: s.size, svg: renderSizeSvg(set, s), pieceCount: s.pieces.length, warnings: s.warnings })),
+    sizes: set.sizes.map((s) => ({ size: s.size, svg: renderSizeSvg(set, s), pieceCount: s.pieces.length, warnings: s.warnings, pieces: s.pieces.map((p) => ({ id: p.id, name: p.name, quantity: p.quantity, material: p.material, onFold: !!p.onFold })) })),
     nestSvg: renderNestSvg(set, nestPieceId(set)),
     nestPiece: set.sizes[0]?.pieces.find((p) => p.id === nestPieceId(set))?.name,
     printSvg: set.spec.print.method === 'none' ? undefined : renderPrintSvg(set, middle(set)),

@@ -3,7 +3,8 @@ import { Hugo } from '@freesewing/hugo'
 import { Simon } from '@freesewing/simon'
 import { Teagan } from '@freesewing/teagan'
 import type { Garment, GarmentSpec } from '../spec/schema'
-import type { Material } from '../engine/pattern'
+import type { FsPart, Material, StripRule } from '../engine/pattern'
+import type { Pt } from '../engine/geometry'
 import { type Adjustable, CONTROLS } from './controls'
 
 export { type Adjustable, CONTROLS, optionsFor, presetPercent } from './controls'
@@ -43,8 +44,27 @@ export interface GarmentDef {
   baseOptions(spec: GarmentSpec): Record<string, number | string | boolean>
   adjustables: Adjustable[]
   parts(spec: GarmentSpec): PartRule[]
+  /** Plain strips sized from the drafted parts, e.g. a T-shirt neckband */
+  strips?(spec: GarmentSpec, parts: Record<string, FsPart>): StripRule[]
   trims(spec: GarmentSpec, buttonsOnFront: number): TrimLine[]
   construction(spec: GarmentSpec): string[]
+}
+
+/** Length of a cubic bezier, sampled. */
+function curveLength(a: Pt, c1: Pt, c2: Pt, b: Pt): number {
+  let len = 0
+  let prev = a
+  for (let i = 1; i <= 64; i++) {
+    const t = i / 64
+    const u = 1 - t
+    const p = {
+      x: u * u * u * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * b.x,
+      y: u * u * u * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * b.y,
+    }
+    len += Math.hypot(p.x - prev.x, p.y - prev.y)
+    prev = p
+  }
+  return len
 }
 
 const FS = '@freesewing'
@@ -124,6 +144,15 @@ const tshirt: GarmentDef = {
       { part: 'teagan.sleeve', id: 'sleeve', name: 'Sleeve', quantity: 2, pair: true },
     ]
   },
+  strips(_spec, parts) {
+    const f = parts['teagan.front']?.points
+    const b = parts['teagan.back']?.points
+    if (!f?.neck || !f.cfNeck || !b?.neck || !b.cbNeck) return []
+    // Whole neckline: both halves of the front and back curves.
+    const neckline = 2 * (curveLength(f.neck, f.neckCp2, f.cfNeckCp1, f.cfNeck) + curveLength(b.neck, b.neckCp2, b.cbNeckCp1, b.cbNeck))
+    // Rib is cut shorter than the neckline and stretched on so it lies flat; 18 mm finished, folded.
+    return [{ id: 'neckband', name: 'Neckband rib', material: 'rib', quantity: 1, length: Math.round(neckline * 0.85), width: 36 }]
+  },
   trims() {
     return [
       { key: 'mainLabel', quantity: 1 },
@@ -135,7 +164,7 @@ const tshirt: GarmentDef = {
     return [
       spec.print.method === 'sublimation-all-over' ? 'Sublimate printed rolls, then cut single ply to the print-ready file.' : 'Cut pieces to the marker.',
       'Join shoulders (4-thread overlock) with clear elastic or tape for stability.',
-      'Cut a neck binding strip from shell or rib, about 85% of the neckline length; attach and cover-stitch.',
+      'Join the neckband into a loop, fold it in half, and stretch it onto the neckline matching the quarter marks; cover-stitch.',
       'Set sleeves flat, matching notches.',
       'Close side and underarm seams in one pass.',
       'Cover-stitch sleeve and body hems.',
