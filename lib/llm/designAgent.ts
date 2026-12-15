@@ -3,10 +3,23 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import { z } from 'zod'
 import { moderateText } from '../moderation'
 import { AgentSpecSchema, DEFAULT_SPEC, type GarmentSpec, GarmentSpecSchema } from '../spec/schema'
+import { GEMINI_MODELS, GeminiError, geminiParse, hasGeminiKey } from './gemini'
 import { systemPrompt } from './prompt'
 import { ruleParse } from './ruleParser'
 
+const hasAnthropicKey = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN)
+
+/** Which assistant answers: Claude if its key is set, else Gemini if its key is set, else the keyword parser. */
+export function llmProvider(): 'anthropic' | 'gemini' | 'none' {
+  return hasAnthropicKey() ? 'anthropic' : hasGeminiKey() ? 'gemini' : 'none'
+}
+
 export const MODEL = process.env.DESIGN_MODEL || 'claude-opus-5-5'
+
+export function activeModel(): string | undefined {
+  const p = llmProvider()
+  return p === 'anthropic' ? MODEL : p === 'gemini' ? GEMINI_MODELS[0] : undefined
+}
 
 const AgentOutput = z.object({
   reply: z.string(),
@@ -51,7 +64,7 @@ export interface DesignResult {
 }
 
 /**
- * Chat -> garment spec. Uses Claude with structured output when an API key is
+ * Chat -> garment spec. Uses Claude, or Gemini, with structured output when an API key is
  * configured, and falls back to the keyword parser otherwise.
  */
 export async function designFromChat(messages: ChatTurn[], current: GarmentSpec = DEFAULT_SPEC): Promise<DesignResult> {
@@ -65,8 +78,33 @@ export async function designFromChat(messages: ChatTurn[], current: GarmentSpec 
     }
   }
 
-  if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
-    return { ...ruleParse(lastUser, current), source: 'rules', note: 'No ANTHROPIC_API_KEY set: used the offline keyword parser.' }
+  const provider = llmProvider()
+  if (provider === 'none') {
+    return { ...ruleParse(lastUser, current), source: 'rules', note: 'No ANTHROPIC_API_KEY or GEMINI_API_KEY set: used the offline keyword parser.' }
+  }
+
+  const turns: ChatTurn[] = [
+    ...messages.slice(0, -1),
+    { role: 'user', content: `CURRENT SPEC:\n${JSON.stringify(agentView(current), null, 2)}\n\nCUSTOMER:\n${lastUser}` },
+  ]
+
+  if (provider === 'gemini') {
+    try {
+      const t0 = Date.now()
+      const { value, model } = await geminiParse({ system: systemPrompt(), messages: turns, schema: AgentOutput })
+      console.log(`[design] gemini ${model} ${value ? 'ok' : 'no valid spec'} in ${((Date.now() - t0) / 1000).toFixed(1)}s`)
+      if (!value) {
+        return { ...ruleParse(lastUser, current), source: 'rules', note: `Gemini (${model}) returned no valid spec; used the keyword parser.` }
+      }
+      return { spec: mergeAgentSpec(current, value.spec), reply: value.reply, source: 'llm' }
+    } catch (err) {
+      if (err instanceof GeminiError || err instanceof TypeError) {
+        const status = err instanceof GeminiError ? `${err.status} ` : ''
+        console.warn(`[design] gemini failed (${status}${err.message}); used keyword parser`)
+        return { ...ruleParse(lastUser, current), source: 'rules', note: `Gemini API error ${status}: ${err.message}. Used the keyword parser.` }
+      }
+      throw err
+    }
   }
 
   try {
@@ -78,10 +116,7 @@ export async function designFromChat(messages: ChatTurn[], current: GarmentSpec 
       fallbacks: 'default',
       system: systemPrompt(),
       output_config: { effort: 'low', format: betaZodOutputFormat(AgentOutput) },
-      messages: [
-        ...messages.slice(0, -1).map((m) => ({ role: m.role, content: m.content })),
-        { role: 'user', content: `CURRENT SPEC:\n${JSON.stringify(agentView(current), null, 2)}\n\nCUSTOMER:\n${lastUser}` },
-      ],
+      messages: turns.map((m) => ({ role: m.role, content: m.content })),
     })
     if (response.stop_reason === 'refusal' || !response.parsed_output) {
       return { ...ruleParse(lastUser, current), source: 'rules', note: `Model returned no spec (stop: ${response.stop_reason}); used the keyword parser.` }
