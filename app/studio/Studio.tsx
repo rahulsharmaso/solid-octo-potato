@@ -7,6 +7,7 @@ import type { PatternPreview, PieceInfo } from '@/lib/service'
 import type { SpecChanges } from '@/lib/spec/diff'
 import { DEFAULT_SPEC, GARMENT_LABELS, GARMENTS, type Garment, type GarmentSpec, type Size, switchGarment } from '@/lib/spec/schema'
 import { ExportMenu, Measurements } from './files'
+import { knockOutBackground } from './imageTools'
 import { loadCurrent, loadDesigns, newId, type SavedDesign, saveDesigns } from './library'
 import type { DesignCommand } from './DesignCanvas'
 import { BodyFields, ColourFields, FabricFields, FillFields, OrderFields, SpecSheet, StyleFields } from './panels'
@@ -398,10 +399,21 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
       const res = await fetch('/api/design', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages, spec: specRef.current, view: snapshot.current?.() ?? undefined }) })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error ?? 'Request failed')
-      setChat([...turns, { role: 'assistant', content: data.reply, changes: data.changes, note: data.source === 'rules' ? data.note : undefined, passes: data.passes }])
+      const notes = [data.source === 'rules' || data.note ? data.note : '', data.searched?.length ? `Searched the web for: ${data.searched.join('; ')}.` : ''].filter(Boolean).join(' ')
+      setChat([...turns, { role: 'assistant', content: data.reply, changes: data.changes, note: notes || undefined, passes: data.passes }])
       if (data.spec) {
+        // New artwork from the image model comes on a white ground: clear it so only the print shows.
+        const known = new Set(specRef.current.graphics.map((g) => g.id))
+        const spec: GarmentSpec = data.spec
+        const graphics = await Promise.all(
+          spec.graphics.map(async (g) =>
+            g.kind === 'image' && g.imageDataUrl && !known.has(g.id) && g.id.startsWith('art')
+              ? { ...g, imageDataUrl: await knockOutBackground(g.imageDataUrl).catch(() => g.imageDataUrl) }
+              : g,
+          ),
+        )
         lastEdit.current = 0
-        update(() => data.spec)
+        update(() => ({ ...spec, graphics }))
       }
     } catch (e) {
       setChat([...turns, { role: 'assistant', content: `That didn't go through: ${(e as Error).message}` }])

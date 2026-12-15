@@ -41,6 +41,15 @@ The assistant works on the garment itself, not on a list of notes. It can set ev
 It sees what you see: each message carries a small picture of the 3D view on the dummy. After it answers, the app tells it what its answer really changed and any rule it broke, and it gets up to two more tries to fix that. Under each reply you get the list of what changed, worked out from the design itself, or "Nothing on the garment changed" if that is the truth.
 
 Things outside the spec (zips, cargo pockets, a band collar) are still out of reach, and it says so instead of pretending.
+
+**Artwork, search and references.**
+
+- **Real artwork**: for anything with a style or subject (Mughal, block print, a floral illustration, "a nice design, not a repeat") the assistant briefs an image model instead of using the simple built-in motifs. A placement design is added to the canvas as an image, with its white ground cleared; an all-over design becomes a seamless tile printed over the whole garment. It draws at most two per reply, and only after the design has settled, so retries never pay for images.
+- **Web search**: when it needs facts it doesn't have (a reference's colours, a craft's motifs, a trend) it asks for one or two searches, and the reply says what it searched for.
+- **"Inspired by"**: naming a show, brand or team works as a mood reference. It takes the colours, era and feel, never the logos, characters or names; any of those in its output gets sent back for a fix.
+- **Retries**: an answer that doesn't fit the format is sent back with what was wrong, instead of dropping to the keyword parser straight away.
+
+Image drawing and search use the Gemini key (`GEMINI_API_KEY`), also when Claude is the main model; with only a Claude key, search goes through Claude's web search tool and drawing is off. `GEMINI_IMAGE_MODEL` picks the image model; by default it uses the newest Gemini image model your key can see. Image generation and grounded search are billed by Google beyond the free quota (images are a few cents each).
 - **Export** in the top bar has the downloads (tech pack, 1:1 PDF, DXF, SVG, print file, spec) and any pattern checks that need attention. Prints placed on the design canvas go into the print file, laid on the pieces they land on, and into the tech pack.
 
 Shortcuts: Ctrl or Cmd+Z undoes (Shift to redo), Ctrl or Cmd+\ hides the side panel, + and - zoom, Shift+1 fits the view, / jumps to the assistant, Esc clears a selection.
