@@ -1,7 +1,8 @@
 'use client'
 
+import { Guard } from './Guard'
 import dynamic from 'next/dynamic'
-import { type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { renderMockup } from '@/lib/mockup'
 import type { PatternPreview, PieceInfo } from '@/lib/service'
 import type { SpecChanges } from '@/lib/spec/diff'
@@ -167,27 +168,52 @@ const GARMENT_WORDS: [RegExp, Garment][] = [
 ]
 const garmentFor = (text: string): Garment => GARMENT_WORDS.find(([re]) => re.test(text))?.[1] ?? 'tshirt'
 
+/** Colours the gallery shows the silhouettes in, so it reads as a collection and not one grey garment over and over. */
+const GALLERY_COLOURS = ['#1d1d1f', '#ece6da', '#a8432c', '#24324a', '#8b9a7c', '#6b1e2b', '#c2b39b', '#3d4a3a']
+
 function Home(props: { ready: boolean; designs: SavedDesign[]; onCreate: (spec: GarmentSpec, prompt?: string) => void; onOpen: (d: SavedDesign) => void; onDelete: (d: SavedDesign) => void }) {
   const [draft, setDraft] = useState('')
   const [filter, setFilter] = useState<Garment | 'all'>('all')
-  const thumbs = useMemo(() => Object.fromEntries(SILHOUETTES.map((s) => [s.id, renderMockup(specFromSilhouette(s), { side: 'front', idPrefix: `hs-${s.id}` })])), [])
-  const shown = filter === 'all' ? SILHOUETTES.filter((s, i, all) => all.findIndex((x) => x.garment === s.garment) + 4 > i) : SILHOUETTES.filter((s) => s.garment === filter)
+  const ask = useRef<HTMLTextAreaElement>(null)
+  const looks = useMemo(
+    () =>
+      SILHOUETTES.map((s, i) => {
+        const base = specFromSilhouette(s)
+        const spec = base.print.method === 'sublimation-all-over' ? base : { ...base, colors: [GALLERY_COLOURS[i % GALLERY_COLOURS.length]] }
+        return { sil: s, spec, art: renderMockup(spec, { side: 'front', idPrefix: `hs-${s.id}` }) }
+      }),
+    [],
+  )
+  const shown = filter === 'all' ? looks : looks.filter((l) => l.sil.garment === filter)
   const start = (text: string) => {
     const t = text.trim()
     if (!t) return
     props.onCreate(switchGarment(DEFAULT_SPEC, garmentFor(t)), t)
   }
-  const pick = (s: Silhouette) => props.onCreate(specFromSilhouette(s))
+  const describe = () => {
+    ask.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    ask.current?.focus({ preventScroll: true })
+  }
+  // The "describe your own" tile sits a row and a half in, where the eye lands after the first row.
+  const pitchAt = Math.min(shown.length, 8)
   return (
     <div className="page home">
-      <header className="topbar">
+      <header className="home-bar">
         <Brand />
+        <nav className="home-nav" aria-label="Home">
+          <a href="#gallery">Silhouettes</a>
+          {props.ready && props.designs.length ? <a href="#mine">Your designs</a> : null}
+          <button type="button" className="btn btn-primary" onClick={describe}>
+            New design
+          </button>
+        </nav>
       </header>
-      <main className="home-main">
+      <main>
         <section className="home-hero" aria-labelledby="hero-title">
           <h1 id="hero-title" className="home-title">
             What would you like to make?
           </h1>
+          <p className="home-lede">Describe a piece, or start from a silhouette. Every design comes with its sewing pattern, graded in every size.</p>
           <form
             className="home-ask"
             onSubmit={(e) => {
@@ -199,10 +225,11 @@ function Home(props: { ready: boolean; designs: SavedDesign[]; onCreate: (spec: 
               Describe a garment
             </label>
             <textarea
+              ref={ask}
               id="home-prompt"
               rows={2}
               value={draft}
-              placeholder="Describe a garment, or pick a silhouette below"
+              placeholder="A boxy tee in washed black with a small chest print"
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -224,8 +251,37 @@ function Home(props: { ready: boolean; designs: SavedDesign[]; onCreate: (spec: 
           </div>
         </section>
 
-        <section className="home-section" aria-labelledby="sil-title">
-          <div className="home-section-head">
+        {props.ready && props.designs.length ? (
+          <section id="mine" className="home-band" aria-labelledby="mine-title">
+            <div className="home-band-head">
+              <h2 id="mine-title" className="home-h2">
+                Your designs
+              </h2>
+              <span className="muted">{props.designs.length === 1 ? '1 design' : `${props.designs.length} designs`}</span>
+            </div>
+            <ul className="tiles">
+              {props.designs.map((d) => (
+                <li key={d.id} className="tile">
+                  <button type="button" className="tile-open" onClick={() => props.onOpen(d)} aria-label={`Open ${d.name}`}>
+                    {d.thumb ? <img className="tile-shot" src={d.thumb} alt="" draggable={false} /> : <Svg className="tile-art" markup={renderMockup(d.spec, { side: 'front', idPrefix: `d-${d.id}` })} label="" />}
+                    <span className="tile-cap">
+                      <span className="tile-name">{d.name}</span>
+                      <span className="tile-meta">
+                        {GARMENT_LABELS[d.spec.garment]} · {new Date(d.updatedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+                      </span>
+                    </span>
+                  </button>
+                  <button type="button" className="btn-icon small danger tile-del" aria-label={`Delete ${d.name}`} title="Delete" onClick={() => props.onDelete(d)}>
+                    {ICONS.trash}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        <section id="gallery" className="home-band" aria-labelledby="sil-title">
+          <div className="home-band-head">
             <h2 id="sil-title" className="home-h2">
               Start from a silhouette
             </h2>
@@ -237,44 +293,42 @@ function Home(props: { ready: boolean; designs: SavedDesign[]; onCreate: (spec: 
               ))}
             </div>
           </div>
-          <div className="home-grid">
-            {shown.map((s) => (
-              <button key={s.id} type="button" className="home-card" onClick={() => pick(s)}>
-                <Svg className="home-card-art" markup={thumbs[s.id]} label="" />
-                <span className="home-card-name">{s.name}</span>
-                <span className="home-card-blurb">{s.blurb}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        {props.ready && props.designs.length ? (
-          <section className="home-section" aria-labelledby="recent-title">
-            <div className="home-section-head">
-              <h2 id="recent-title" className="home-h2">
-                Your designs <span className="muted">{props.designs.length}</span>
-              </h2>
-            </div>
-            <div className="home-grid">
-              {props.designs.map((d) => (
-                <div key={d.id} className="home-card mine">
-                  <button type="button" className="home-card-open" onClick={() => props.onOpen(d)}>
-                    <Svg className="home-card-art" markup={renderMockup(d.spec, { side: 'front', idPrefix: `d-${d.id}` })} label="" />
-                    <span className="home-card-name">{d.name}</span>
-                    <span className="home-card-blurb">
-                      {GARMENT_LABELS[d.spec.garment]} · edited {new Date(d.updatedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+          <ul className="tiles">
+            {shown.map((l, i) => (
+              <Fragment key={l.sil.id}>
+                {i === pitchAt ? <PitchTile onClick={describe} /> : null}
+                <li className="tile">
+                  <button type="button" className="tile-open" onClick={() => props.onCreate(l.spec)} aria-label={`Start from ${l.sil.name}`}>
+                    <Svg className="tile-art" markup={l.art} label="" />
+                    <span className="tile-cap">
+                      <span className="tile-name">{l.sil.name}</span>
+                      <span className="tile-meta">{l.sil.blurb}</span>
                     </span>
                   </button>
-                  <button type="button" className="btn-icon small danger home-card-del" aria-label={`Delete ${d.name}`} title="Delete" onClick={() => props.onDelete(d)}>
-                    {ICONS.trash}
-                  </button>
-                </div>
-              ))}
-            </div>
-          </section>
-        ) : null}
+                </li>
+              </Fragment>
+            ))}
+            {pitchAt >= shown.length ? <PitchTile onClick={describe} /> : null}
+          </ul>
+        </section>
       </main>
+      <footer className="home-foot">
+        <span>Every design comes with a graded sewing pattern, a tech pack and print files.</span>
+      </footer>
     </div>
+  )
+}
+
+function PitchTile(props: { onClick: () => void }) {
+  return (
+    <li className="tile pitch">
+      <div className="pitch-inner">
+        <p className="pitch-title">Or describe your own</p>
+        <button type="button" className="link-btn" onClick={props.onClick}>
+          Start with a sentence
+        </button>
+      </div>
+    </li>
   )
 }
 
@@ -308,7 +362,7 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
   const [seed, setSeed] = useState<{ text: string; n: number }>({ text: '', n: 0 })
   const asked = useRef(false)
   /** Set by the 3D view: returns what's on screen as a small picture, so the assistant can see it. */
-  const snapshot = useRef<(() => string | null) | null>(null)
+  const snapshot = useRef<((opts?: { product?: boolean }) => string | null) | null>(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -371,11 +425,26 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
   const { onSave } = props
   const id = props.design.id
   const opened = props.design.spec
+  const thumb = useRef(props.design.thumb)
+  const openedAt = props.design.updatedAt
   useEffect(() => {
     if (spec === opened) return
-    const t = setTimeout(() => onSave({ id, name: spec.styleName, spec, updatedAt: Date.now() }), 500)
+    const t = setTimeout(() => onSave({ id, name: spec.styleName, spec, updatedAt: Date.now(), thumb: thumb.current }), 500)
     return () => clearTimeout(t)
   }, [spec, id, opened, onSave])
+
+  // Once the cloth settles, keep a straight-on render of it for the gallery.
+  useEffect(() => {
+    if (drapeState !== 'done') return
+    const t = setTimeout(() => {
+      const shot = snapshot.current?.({ product: true })
+      if (!shot) return
+      thumb.current = shot
+      const now = specRef.current
+      onSave({ id, name: now.styleName, spec: now, updatedAt: now === opened ? openedAt : Date.now(), thumb: shot })
+    }, 600)
+    return () => clearTimeout(t)
+  }, [drapeState, id, opened, openedAt, onSave])
 
   // Draft the pattern on the server shortly after the last change.
   useEffect(() => {
@@ -627,13 +696,9 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
           {tab === '3d' ? (
             <>
               <div className="canvas-fill">
-                <Viewer3D spec={spec} turntable={turntable} command={command} onUserTurn={() => setTurntable(false)} onZoom={setZoom3d} drape={drape} avatar={avatar} onDrape={setDrapeState} snapshotRef={snapshot} />
-                {drapeable && drape && drapeState === 'running' ? (
-                  <div className="drape-status" role="status">
-                    <span className="drape-dot" aria-hidden="true" />
-                    Sewing the pieces and draping
-                  </div>
-                ) : null}
+                <Guard label="3D view">
+                  <Viewer3D spec={spec} turntable={turntable} command={command} onUserTurn={() => setTurntable(false)} onZoom={setZoom3d} drape={drape} avatar={avatar} onDrape={setDrapeState} snapshotRef={snapshot} />
+                </Guard>
                 {drapeable && drape && drapeState === 'error' ? (
                   <div className="drape-status warn" role="status">
                     The drape failed for this design, so this is the rough preview.
@@ -673,7 +738,9 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
 
           {tab === 'design' ? (
             <>
-              <DesignCanvas spec={spec} update={update} command={designCmd} onZoom={setZoomDesign} onToast={props.onToast} />
+              <Guard label="design canvas">
+                <DesignCanvas spec={spec} update={update} command={designCmd} onZoom={setZoomDesign} onToast={props.onToast} />
+              </Guard>
               {fillOpen ? (
                 <div className="popover fill-pop" role="dialog" aria-label="All-over print">
                   <div className="popover-head">
@@ -717,6 +784,7 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
                   ))}
                 </ul>
               ) : sheetMarkup ? (
+                <Guard label="pattern sheet" resetKey={String(shownSheet)}>
                 <PatternCanvas
                   markup={sheetMarkup}
                   label={shownSheet === 'nest' ? 'Pattern in every size, stacked' : shownSheet === 'print' ? 'Print layout' : `Pattern pieces, size ${shownSheet}`}
@@ -728,6 +796,7 @@ function Editor(props: { design: SavedDesign; initialPrompt?: string; onSave: (d
                   onZoom={setZoom2d}
                   busy={drafting}
                 />
+                </Guard>
               ) : (
                 <div className="canvas-centre">
                   <span className="spinner" aria-label="Drafting" />

@@ -5,6 +5,8 @@ export interface SavedDesign {
   name: string
   spec: GarmentSpec
   updatedAt: number
+  /** A straight-on render of the draped garment, as a JPEG data URL, for the gallery. */
+  thumb?: string
 }
 
 const KEY = 'ctp.designs.v2'
@@ -36,7 +38,13 @@ export function saveDesigns(list: SavedDesign[]): { ok: boolean; droppedImages: 
       localStorage.setItem(KEY, JSON.stringify(slim))
       return { ok: true, droppedImages: true }
     } catch {
-      return { ok: false, droppedImages: false }
+      // Renders can be drawn again next time the design opens, so they go before anything else.
+      try {
+        localStorage.setItem(KEY, JSON.stringify(slim.map((d) => ({ ...d, thumb: undefined }))))
+        return { ok: true, droppedImages: true }
+      } catch {
+        return { ok: false, droppedImages: false }
+      }
     }
   }
 }

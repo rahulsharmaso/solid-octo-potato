@@ -28,7 +28,8 @@ interface Props {
   avatar?: boolean
   onDrape?: (state: DrapeState) => void
   /** Filled with a function that returns the current view as a small JPEG data URL, for the assistant to look at. */
-  snapshotRef?: { current: (() => string | null) | null }
+  /** Copies the view out as a JPEG. With product true it shoots the garment straight on, cropped 4:5, for a gallery card. */
+  snapshotRef?: { current: ((opts?: { product?: boolean }) => string | null) | null }
 }
 
 export type DrapeState = 'off' | 'running' | 'done' | 'error'
@@ -278,6 +279,8 @@ interface Stage {
   goal: number | null
   radius: number
   zoom: number | null
+  /** 0 to 1: how far a newly swapped-in garment has eased into place. */
+  settle: number
 }
 
 export default function Viewer3D(props: Props) {
@@ -352,7 +355,7 @@ export default function Viewer3D(props: Props) {
     const garment = new THREE.Group()
     scene.add(garment)
 
-    const s: Stage = { renderer, scene, camera, controls, garment, avatar: null, ground, sun, goal: null, radius: 2500, zoom: null }
+    const s: Stage = { renderer, scene, camera, controls, garment, avatar: null, ground, sun, goal: null, radius: 2500, zoom: null, settle: 1 }
     stage.current = s
 
     controls.addEventListener('start', () => {
@@ -398,6 +401,13 @@ export default function Viewer3D(props: Props) {
         if (Math.abs(s.zoom - r) < 1) s.zoom = null
         camera.position.copy(controls.target).add(offset.setLength(next))
       }
+      if (s.settle < 1) {
+        // A new garment eases into place instead of popping in.
+        s.settle = Math.min(1, s.settle + 0.06)
+        const k = 1 - Math.pow(1 - s.settle, 3)
+        s.garment.position.y = (1 - k) * 14
+        s.garment.scale.setScalar(0.985 + 0.015 * k)
+      }
       controls.update()
       const pct = Math.round((s.radius / camera.position.distanceTo(controls.target)) * 100)
       if (pct !== lastPct) {
@@ -407,8 +417,59 @@ export default function Viewer3D(props: Props) {
       renderer.render(scene, camera)
     })
 
+    // A straight-on shot of the settled garment for the gallery, without moving the user's camera.
+    const productShot = (): string | null => {
+      const st = stage.current
+      if (!st || !st.garment.children.length) return null
+      const box = new THREE.Box3().setFromObject(st.garment)
+      if (box.isEmpty()) return null
+      const shot = camera.clone()
+      const c = box.getCenter(new THREE.Vector3())
+      const size = box.getSize(new THREE.Vector3())
+      const src = renderer.domElement
+      const aspect = src.width / Math.max(1, src.height)
+      shot.aspect = aspect
+      // Fit the garment's height (or its width, if that is the tighter side) into a 4:5 crop with a margin.
+      const cropH = Math.min(1, aspect >= 0.8 ? 1 : aspect / 0.8)
+      const tan = Math.tan(THREE.MathUtils.degToRad(shot.fov / 2))
+      const needH = (size.y * 1.16) / cropH
+      const needW = (size.x * 1.16 * 1.25) / cropH
+      const dist = Math.max(needH, needW / Math.max(aspect, 0.01)) / 2 / tan + size.z / 2
+      shot.position.set(c.x, c.y + size.y * 0.02, c.z + dist)
+      shot.lookAt(c)
+      shot.updateProjectionMatrix()
+      const keep = { y: st.garment.position.y, k: st.garment.scale.x, avatar: st.avatar?.visible ?? false }
+      st.garment.position.y = 0
+      st.garment.scale.setScalar(1)
+      if (st.avatar) st.avatar.visible = false
+      renderer.render(scene, shot)
+      const h = src.height * cropH
+      const w = h * 0.8
+      const out = document.createElement('canvas')
+      out.width = 480
+      out.height = 600
+      const ctx = out.getContext('2d')
+      let url: string | null = null
+      if (ctx) {
+        ctx.fillStyle = '#f3f2ef'
+        ctx.fillRect(0, 0, out.width, out.height)
+        ctx.drawImage(src, (src.width - w) / 2, (src.height - h) / 2, w, h, 0, 0, out.width, out.height)
+        try {
+          url = out.toDataURL('image/jpeg', 0.84)
+        } catch {
+          url = null
+        }
+      }
+      st.garment.position.y = keep.y
+      st.garment.scale.setScalar(keep.k)
+      if (st.avatar) st.avatar.visible = keep.avatar
+      renderer.render(scene, camera)
+      return url
+    }
+
     if (snapshotRef)
-      snapshotRef.current = () => {
+      snapshotRef.current = (opts) => {
+        if (opts?.product) return productShot()
         // Draw a fresh frame and copy it out in the same tick, while the drawing buffer still holds it.
         renderer.render(scene, camera)
         const src = renderer.domElement
@@ -460,9 +521,11 @@ export default function Viewer3D(props: Props) {
   // The drape runs in a worker: pieces laid round the avatar, then sewn and settled.
   const drapeOn = props.drape !== false && canDrape(sp)
   const shape = shapeKey(sp)
-  const [draped, setDraped] = useState<{ key: string; model: GarmentModel; live: boolean } | null>(null)
+  const [draped, setDraped] = useState<{ key: string; model: GarmentModel } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const easeNext = useRef(false)
   const [failed, setFailed] = useState(false)
-  const live = useRef<THREE.Mesh[]>([])
+  const pendingSkin = useRef<{ positions: Float32Array; normals: Float32Array; indices: Uint32Array } | null>(null)
   const worker = useRef<Worker | null>(null)
   const jobId = useRef(0)
   const onDrape = useRef(props.onDrape)
@@ -476,15 +539,21 @@ export default function Viewer3D(props: Props) {
       if (m.id !== jobId.current) return
       const s = stage.current
       if (m.kind === 'start') {
-        if (s) {
+        // Keep the avatar's new shape until the drape is ready, then show both together.
+        pendingSkin.current = m.skin
+        setFailed(false)
+      } else if (m.kind === 'done') {
+        const skin = pendingSkin.current
+        pendingSkin.current = null
+        if (s && skin) {
           if (s.avatar) {
             s.scene.remove(s.avatar)
             s.avatar.geometry.dispose()
           }
           const g = new THREE.BufferGeometry()
-          g.setAttribute('position', new THREE.BufferAttribute(m.skin.positions, 3))
-          g.setAttribute('normal', new THREE.BufferAttribute(m.skin.normals, 3))
-          g.setIndex(new THREE.BufferAttribute(m.skin.indices, 1))
+          g.setAttribute('position', new THREE.BufferAttribute(skin.positions, 3))
+          g.setAttribute('normal', new THREE.BufferAttribute(skin.normals, 3))
+          g.setIndex(new THREE.BufferAttribute(skin.indices, 1))
           const avatar = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xd8d2cb, roughness: 0.75, metalness: 0 }))
           avatar.castShadow = true
           avatar.receiveShadow = true
@@ -492,25 +561,12 @@ export default function Viewer3D(props: Props) {
           s.avatar = avatar
           s.scene.add(avatar)
         }
-        setFailed(false)
-        setDraped({ key: m.key, model: m.model, live: true })
-      } else if (m.kind === 'frame') {
-        let o = 0
-        m.sizes.forEach((n: number, i: number) => {
-          const mesh = live.current[i]
-          const attr = mesh?.geometry.getAttribute('position') as THREE.BufferAttribute | undefined
-          if (mesh && attr && attr.count === n) {
-            for (let k = 0; k < n * 3; k++) attr.array[k] = m.positions[o + k]
-            attr.needsUpdate = true
-            mesh.geometry.computeVertexNormals()
-            mesh.geometry.computeBoundingSphere()
-          }
-          o += n * 3
-        })
-      } else if (m.kind === 'done') {
-        setDraped({ key: m.key, model: m.model, live: false })
+        easeNext.current = true
+        setBusy(false)
+        setDraped({ key: m.key, model: m.model })
         onDrape.current?.('done')
       } else if (m.kind === 'error') {
+        setBusy(false)
         setDraped(null)
         setFailed(true)
         onDrape.current?.('error')
@@ -524,11 +580,13 @@ export default function Viewer3D(props: Props) {
   useEffect(() => {
     const w = worker.current
     if (!w || !drapeOn) {
+      setBusy(false)
       onDrape.current?.('off')
       return
     }
     jobId.current += 1
     w.postMessage({ id: jobId.current, key: shape, spec: specRef.current })
+    setBusy(true)
     onDrape.current?.('running')
   }, [shape, drapeOn])
   useEffect(() => {
@@ -596,7 +654,6 @@ export default function Viewer3D(props: Props) {
 
     const next = new THREE.Group()
     const byName = new Map<string, THREE.Mesh>()
-    const meshes: THREE.Mesh[] = []
     for (const p of model.parts) {
       const g = new THREE.BufferGeometry()
       g.setAttribute('position', new THREE.Float32BufferAttribute(p.positions, 3))
@@ -613,9 +670,7 @@ export default function Viewer3D(props: Props) {
       mesh.receiveShadow = true
       next.add(mesh)
       byName.set(p.name, mesh)
-      meshes.push(mesh)
     }
-    live.current = meshes
     next.updateMatrixWorld(true)
     // Drop the materials no part uses, so a rebuild leaks nothing.
     const used = new Set<THREE.Material>()
@@ -634,6 +689,11 @@ export default function Viewer3D(props: Props) {
     disposeGroup(old)
     s.scene.add(next)
     s.garment = next
+    // A fresh drape drops gently into place; colour and print edits swap in place.
+    if (easeNext.current) {
+      easeNext.current = false
+      s.settle = 0
+    }
 
     // Frame the garment once per garment type, so edits don't move the camera.
     const [x0, y0, z0] = model.min
@@ -760,6 +820,18 @@ export default function Viewer3D(props: Props) {
   return (
     <div ref={host} className="viewer">
       {supported ? null : <Svg className="viewer-fallback" markup={fallback} label={`${props.spec.styleName}, front view`} />}
+      {supported && drapeOn && !failed && !draped ? (
+        <div className="viewer-veil" role="status">
+          <span className="spinner" aria-hidden="true" />
+          Cutting and sewing the pieces
+        </div>
+      ) : null}
+      {supported && drapeOn && !failed && draped && busy ? (
+        <div className="drape-status" role="status">
+          <span className="drape-dot" aria-hidden="true" />
+          Updating the drape
+        </div>
+      ) : null}
     </div>
   )
 }

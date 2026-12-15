@@ -1,12 +1,11 @@
 /// <reference lib="webworker" />
-import { displayPositions, drapedModel, setupDrape } from '@/lib/drape'
+import { drapedModel, setupDrape } from '@/lib/drape'
 import { extractSurface } from '@/lib/drape/surface'
 import type { GarmentSpec } from '@/lib/spec/schema'
 
 /**
  * Runs the cloth simulation off the main thread. Messages out:
  * - start: the pieces laid out round the avatar, plus the avatar's skin
- * - frame: new positions for every piece, in order, while the cloth settles
  * - done: the settled garment with prints placed
  * A newer request cancels the one running.
  */
@@ -27,7 +26,6 @@ self.onmessage = (e: MessageEvent<{ id: number; key: string; spec: GarmentSpec }
   const start = drapedModel(job)
   self.postMessage({ id, key, kind: 'start', model: { ...start, decals: [] }, skin }, [skin.positions.buffer, skin.normals.buffer, skin.indices.buffer])
 
-  const sizes = job.meshes.map((m) => m.mesh.pts.length)
   let frame = 0
   const maxFrames = 170
   const tick = () => {
@@ -43,8 +41,7 @@ self.onmessage = (e: MessageEvent<{ id: number; key: string; spec: GarmentSpec }
         break
       }
     }
-    const pos = new Float32Array(displayPositions(job))
-    self.postMessage({ id, key, kind: 'frame', positions: pos, sizes }, [pos.buffer])
+    // The studio shows only the settled garment, so frames in between aren't sent.
     if (settled) self.postMessage({ id, key, kind: 'done', model: drapedModel(job) })
     else setTimeout(tick, 0)
   }
