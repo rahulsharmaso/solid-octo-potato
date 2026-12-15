@@ -72,6 +72,7 @@ const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 const mul = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k]
 const dist = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 const norm = (a: Vec3): Vec3 => mul(a, 1 / (Math.hypot(a[0], a[1], a[2]) || 1))
+const lerp3 = (a: Vec3, b: Vec3, t: number): Vec3 => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 
 /** Ellipse perimeter for half-axes 1 and k (Ramanujan). Half-width = circumference / this. */
@@ -158,49 +159,92 @@ function splitRows(name: string, rows: Vec3[][], from: number, to: number, mater
 
 const RIB = { narrow: 50, standard: 70, wide: 95 } as const
 
+/** Superellipse exponent for torso and leg cross-sections: a rounded box, like cloth over a body. */
+const SE = 2.5
+const sgnPow = (v: number, p: number) => Math.sign(v) * Math.abs(v) ** p
+
+/** A point on a rounded-box cross-section: half-width a, front depth df, back depth db. */
+function sePoint(t: number, a: number, df: number, db: number): [number, number] {
+  const c = Math.cos(t)
+  const s = Math.sin(t)
+  return [a * sgnPow(c, 2 / SE), (s >= 0 ? df : db) * sgnPow(s, 2 / SE)]
+}
+
+/** Perimeter of that cross-section for a = 1, so a = circumference / this. */
+function sePerimeter(kf: number, kb: number): number {
+  let sum = 0
+  let prev = sePoint(0, 1, kf, kb)
+  for (let i = 1; i <= 720; i++) {
+    const p = sePoint((i / 720) * TAU, 1, kf, kb)
+    sum += Math.hypot(p[0] - prev[0], p[1] - prev[1])
+    prev = p
+  }
+  return sum
+}
+
+/** Height of the surface nearest (x, y) on one side of a set of rows, for laying trims on it. */
+function surfaceZ(rows: Vec3[][], x: number, y: number, front: boolean, fallback: number): number {
+  let best = -Infinity
+  let bestD = Infinity
+  for (const row of rows)
+    for (const p of row) {
+      if (front ? p[2] <= 0 : p[2] >= 0) continue
+      const d = Math.hypot(p[0] - x, p[1] - y)
+      if (d < 22) best = Math.max(best, front ? p[2] : -p[2])
+      if (d < bestD) bestD = d
+    }
+  return best > -Infinity ? (front ? best : -best) : fallback
+}
+
 function topModel(spec: GarmentSpec, b: Body): GarmentModel {
   const g = spec.garment as 'hoodie' | 'tshirt' | 'shirt'
   const parts: Part[] = []
   const decals: Decal[] = []
   const ease = FIT_EASE[spec.fit] + (g === 'hoodie' ? 40 : 0)
   const C = (b.chest ?? 1000) + ease
-  const k = spec.fit === 'oversized' ? 0.7 : 0.66
-  const per = perimeter(k)
-  const hipsC = Math.max((b.hips ?? 900) + ease, C * 0.93)
+  // Cross-section: a rounded box, a little deeper at the front (chest) than the back.
+  const kf = spec.fit === 'oversized' ? 0.6 : 0.62
+  const kb = spec.fit === 'oversized' ? 0.54 : 0.56
+  const per = sePerimeter(kf, kb)
+  const hipsC = Math.max((b.hips ?? 900) + ease, C * 0.94)
   const L = (b.hpsToWaistBack ?? 470) + (b.waistToHips ?? 130) + { hoodie: 70, tshirt: 60, shirt: 130 }[g] + { cropped: -110, regular: 0, long: 110 }[spec.length]
   const s2s = b.shoulderToShoulder ?? 450
-  const sx = s2s / 2 + { slim: 0, regular: 12, relaxed: 30, oversized: 70 }[spec.fit]
+  // Hoodies sit with a slightly dropped shoulder.
+  const sx = s2s / 2 + { slim: 0, regular: 12, relaxed: 30, oversized: 70 }[spec.fit] + (g === 'hoodie' ? 18 : 0)
   const neckC = (b.neck ?? 380) + (g === 'shirt' ? 25 : 80)
   const an = neckC / perimeter(0.82)
   const bn = an * 0.82
   const neckZ = -14
   const frontDrop = g === 'tshirt' ? { crew: 75, scoop: 125, deep: 180 }[spec.details.tshirt.neckline] : g === 'hoodie' ? 70 : 62
   const backDrop = 18
-  const slope = ((b.shoulderSlope ?? 13) * Math.PI) / 180
+  // Garment shoulders slope a little more than the body's, about 18 to 22 degrees.
+  const slope = (((b.shoulderSlope ?? 13) + 7 - (spec.fit === 'oversized' ? 4 : 0)) * Math.PI) / 180
   const drop = (sx - an) * Math.tan(slope)
   const yTip = L - drop
-  const yA = yTip - (205 + ease * 0.12 + (spec.fit === 'oversized' ? 40 : 0))
+  // Armhole depth, shoulder point to underarm: about 22 to 25 cm on a regular top.
+  const yA = yTip - (210 + ease * 0.12 + (spec.fit === 'oversized' ? 40 : 0))
   const band = g === 'hoodie' ? RIB[spec.details.hoodie.ribbing] : 0
   const curved = g === 'shirt' && spec.details.shirt.hem === 'curved'
 
   const N = 72
   const thetas = Array.from({ length: N }, (_, j) => (j / N) * TAU)
   const circAt = (y: number) => {
-    if (band && y <= band) return hipsC * 0.88
-    const c = lerp(hipsC, C, smooth(band, yA * 0.6, y))
+    if (band && y <= band) return hipsC * 0.9
+    const c = lerp(hipsC, C, smooth(band, yA * 0.55, y))
     const waistY = L - (b.hpsToWaistBack ?? 470)
     const pinch = spec.fit === 'slim' ? 0.035 * Math.exp(-(((y - waistY) / 90) ** 2)) : 0
     return c * (1 - pinch)
   }
+  const halfWidth = (y: number) => circAt(y) / per
   const ring = (y: number, hemRise = 0): Vec3[] => {
-    const a = circAt(y) / per
+    const a = halfWidth(y)
     return thetas.map((t) => {
-      const yy = y + hemRise * Math.cos(t) ** 2
-      return [a * Math.cos(t), yy, a * k * Math.sin(t)]
+      const [x, z] = sePoint(t, a, a * kf, a * kb)
+      return [x, y + hemRise * Math.cos(t) ** 2, z]
     })
   }
 
-  // Body: hem to armpit.
+  // Body: hem to underarm, straight sides.
   const ys: number[] = []
   if (band) ys.push(0, band * 0.5, band, band + 8)
   else ys.push(0)
@@ -210,103 +254,129 @@ function topModel(spec: GarmentSpec, b: Body): GarmentModel {
   const bodyRows = ys.map((y) => ring(y, curved ? 70 * (1 - smooth(0, yA * 0.3, y)) : 0))
   const bandRows = band ? 2 : -1
 
-  // Yoke: armpit ring to neck, over the shoulders.
-  const aA = C / per
-  const sz = aA * k * 0.8
+  // The neckline, and the shoulder seam: a straight line from the side of the
+  // neck down to the shoulder point, where front and back panels meet.
   const yN = (t: number) => L - frontDrop * Math.max(0, Math.sin(t)) ** 1.6 - backDrop * Math.max(0, -Math.sin(t)) ** 1.6
+  const neckPoint = (t: number): Vec3 => [an * Math.cos(t), yN(t), bn * Math.sin(t) + neckZ]
+  const topEdge = (t: number): { p: Vec3; neck: number } => {
+    const front = Math.sin(t) >= 0
+    const x = sx * (1 - (2 * Math.acos(clamp(Math.cos(t), -1, 1))) / Math.PI)
+    if (Math.abs(x) < an) {
+      const tau = Math.acos(x / an) * (front ? 1 : -1)
+      return { p: neckPoint(tau), neck: 1 - Math.abs(x) / an }
+    }
+    const u = (Math.abs(x) - an) / (sx - an)
+    return { p: [x, L - (Math.abs(x) - an) * Math.tan(slope), lerp(neckZ, -4, u)], neck: 0 }
+  }
+
+  // Upper body: each column rises straight from the underarm row, then rolls over
+  // the top of the shoulder to the seam (or to the neckline at the centre).
   const yokeRows: Vec3[][] = []
   const S = 18
+  const under = bodyRows[bodyRows.length - 1]
+  const tops = thetas.map((t) => topEdge(t))
   for (let i = 1; i <= S; i++) {
     const s = i / S
     yokeRows.push(
-      thetas.map((t, j) => {
-        const p0 = bodyRows[bodyRows.length - 1][j]
-        const p3: Vec3 = [an * Math.cos(t), yN(t), bn * Math.sin(t) + neckZ]
-        const c2: Vec3 = [Math.cos(t) * sx, lerp(yTip, p3[1] - 4, Math.sin(t) ** 2), Math.sin(t) * sz]
-        const c1: Vec3 = [p0[0] * lerp(1, sx / aA, 0.6), p0[1] + (c2[1] - p0[1]) * 0.6, p0[2] * 0.98]
+      thetas.map((_, j) => {
+        const p0 = under[j]
+        const { p: p3, neck } = tops[j]
+        const H = p3[1] - p0[1]
+        const c1: Vec3 = [p0[0], p0[1] + H * 0.42, p0[2]]
+        const c2: Vec3 = [p3[0], p3[1] - H * 0.3 * neck, lerp(p3[2], p0[2], 0.55 + 0.1 * neck)]
         return bezier(p0, c1, c2, p3, s)
       }),
     )
   }
   const torsoRows = [...bodyRows, ...yokeRows]
-  // A rib neckband on T-shirts: the last 18 mm before the neck edge.
-  let neckFrom = torsoRows.length
-  if (g === 'tshirt') {
-    const edge = torsoRows[torsoRows.length - 1]
-    for (let i = torsoRows.length - 1; i > 0; i--) {
-      const d = torsoRows[i].reduce((m, p, j) => m + dist(p, edge[j]), 0) / N
-      if (d > 18) break
-      neckFrom = i
-    }
-  }
   if (bandRows > 0) parts.push(splitRows('hem', torsoRows, 0, bandRows, 'trim')!)
-  parts.push(splitRows('torso', torsoRows, Math.max(0, bandRows), neckFrom, 'shell')!)
-  if (neckFrom < torsoRows.length - 1) parts.push(splitRows('neckband', torsoRows, neckFrom, torsoRows.length - 1, 'trim')!)
+  parts.push(splitRows('torso', torsoRows, Math.max(0, bandRows), torsoRows.length - 1, 'shell')!)
 
-  // Sleeves. The top line leaves the shoulder along its slope and bends down to the
-  // arm's hang, so the cap grows out of the yoke instead of sitting on it like a pad.
+  // T-shirts: a rib neckband laid on the body, about 18 mm wide.
+  if (g === 'tshirt') {
+    const NB = 64
+    const bandRowsN: Vec3[][] = [0, 0.5, 1].map((w) =>
+      Array.from({ length: NB }, (_, j) => {
+        const t = (j / NB) * TAU
+        const p = neckPoint(t)
+        const c = Math.abs(Math.cos(t))
+        const s = Math.abs(Math.sin(t))
+        const out = 18 * w
+        const radial: Vec3 = [Math.cos(t), 0, Math.sin(t) * 0.9]
+        const off = add(mul(radial, out * (c + 0.45 * s) + 2), [0, -out * (0.85 * s + 0.25 * c) + 1.5, 0])
+        return add(p, off)
+      }),
+    )
+    parts.push(grid('neckband', 'trim', bandRowsN, true))
+  }
+
+  // Sleeves: set-in. The root is the armhole itself, a tall oval from the shoulder
+  // point down to the underarm, which rounds into the arm within about 10 cm. The
+  // top line carries on from the shoulder seam and bends down to the arm's hang.
   const short = g !== 'hoodie' && spec.sleeve === 'short'
-  const alpha = ((short ? 34 : spec.fit === 'oversized' ? 17 : 12) * Math.PI) / 180
+  const alpha = ((short ? 40 : spec.fit === 'oversized' ? 18 : 12) * Math.PI) / 180
   const dropExtra = sx - s2s / 2
-  const sleeveLen = short ? (g === 'shirt' ? 240 : 210) + (spec.fit === 'oversized' ? 40 : 0) : (b.shoulderToWrist ?? 630) + 15 - dropExtra * 0.8
+  const sleeveLen = short ? (g === 'shirt' ? 240 : 205) + (spec.fit === 'oversized' ? 40 : 0) : (b.shoulderToWrist ?? 630) + 15 - dropExtra * 0.8
   const bicepC = (b.biceps ?? 350) + 80 + ease * 0.35
-  const r0 = (bicepC / TAU) * 1.12
+  const r0 = (bicepC / TAU) * 1.04
   const wrist = b.wrist ?? 175
-  const endC = short ? bicepC * 0.92 : g === 'hoodie' ? wrist + 50 : g === 'shirt' ? wrist + (spec.details.shirt.cuff === 'french' ? 110 : 90) : wrist + 70
+  const endC = short ? bicepC * 0.94 : g === 'hoodie' ? wrist + 50 : g === 'shirt' ? wrist + (spec.details.shirt.cuff === 'french' ? 110 : 90) : wrist + 70
   const rEnd = endC / TAU
   const cuffH = short ? 0 : g === 'hoodie' ? RIB[spec.details.hoodie.ribbing] : g === 'shirt' ? 62 : 0
   const theta0 = Math.PI / 2 - slope
-  const bend = short ? 90 : 140
-  const sIn = 80
-  const thetaAt = (s: number) => (s <= 0 ? theta0 : lerp(theta0, alpha, smooth(0, bend, s)))
+  const ru0 = (yTip - yA) / (2 * Math.cos(slope))
+  const rz0 = 50 + ease * 0.05
+  const capLen = short ? 95 : 125
+  const bend = short ? 80 : 150
+  const thetaAt = (s: number) => lerp(theta0, alpha, smooth(0, bend, s))
   for (const side of [1, -1]) {
-    const tip: Vec3 = [side * sx, yTip, 0]
+    // Set the root just inside the shoulder point so the sleeve grows out of the body.
+    const tip: Vec3 = [side * (sx - 6), yTip - 1, -4]
     const dirAt = (s: number): Vec3 => [side * Math.sin(thetaAt(s)), -Math.cos(thetaAt(s)), 0]
     const upAt = (s: number): Vec3 => [side * Math.cos(thetaAt(s)), Math.sin(thetaAt(s)), 0]
-    // The top line, stepped along its length.
     const topAt = (s: number): Vec3 => {
-      if (s <= 0) return add(tip, mul(dirAt(0), s))
       let p = tip
       const n = Math.max(1, Math.ceil(s / 3))
       for (let i = 0; i < n; i++) p = add(p, mul(dirAt(((i + 0.5) / n) * s), s / n))
       return p
     }
     const shellEnd = 1 - cuffH / sleeveLen
-    const M = 34
-    const ss = [-sIn, -sIn * 0.6, -sIn * 0.3, 0, ...Array.from({ length: M }, (_, i) => ((i + 1) / M) * shellEnd * sleeveLen), ...(cuffH ? [sleeveLen * (shellEnd + (1 - shellEnd) * 0.5), sleeveLen] : [])]
-    const rows: Vec3[][] = []
-    for (const s of ss) {
-      const t = Math.max(0, s / sleeveLen)
-      let r = rEnd + (r0 - rEnd) * Math.pow(1 - Math.min(t, shellEnd) / shellEnd, 1.3)
-      r *= lerp(0.5, 1, smooth(-sIn, 30, s))
+    const ringAt = (s: number): Vec3[] => {
+      const t = s / sleeveLen
+      let r = rEnd + (r0 - rEnd) * Math.pow(1 - Math.min(t, shellEnd) / shellEnd, 1.25)
       if (cuffH) {
-        const rc = rEnd
-        if (t > shellEnd) r = rc
+        if (t > shellEnd) r = rEnd
         else {
           const near = smooth(shellEnd - 0.12, shellEnd - 0.03, t)
-          r = lerp(r, rc * (g === 'hoodie' ? 1.32 : 1.12), near * 0.7)
-          r = lerp(r, rc * 1.04, smooth(shellEnd - 0.03, shellEnd, t))
+          r = lerp(r, rEnd * (g === 'hoodie' ? 1.3 : 1.12), near * 0.7)
+          r = lerp(r, rEnd * 1.04, smooth(shellEnd - 0.03, shellEnd, t))
         }
       }
+      const m = smooth(0, capLen, s)
+      const ru = lerp(ru0, r, m)
+      const rz = lerp(rz0, r * 0.94, m)
       const up = upAt(s)
-      // Tuck the top line just under the shoulder while it is inside the body.
-      const top = sub(topAt(s), mul(up, 5 * (1 - smooth(0, 45, s))))
-      const c = add(sub(top, mul(up, r)), [0, 0, 28 * t * t])
-      const depth = lerp(0.62, 0.9, smooth(-20, 110, s))
-      rows.push(
-        Array.from({ length: 48 }, (_, j) => {
-          const f = Math.PI + (j / 48) * TAU
-          return add(c, [up[0] * r * Math.cos(f), up[1] * r * Math.cos(f), r * depth * Math.sin(f)])
-        }),
-      )
+      const c = add(sub(topAt(s), mul(up, ru)), [0, 0, 22 * t * t])
+      return Array.from({ length: 48 }, (_, j) => {
+        const f = (j / 48) * TAU
+        return add(c, [up[0] * ru * Math.cos(f), up[1] * ru * Math.cos(f), rz * Math.sin(f)])
+      })
     }
+    const root = ringAt(0)
+    const rc = root.reduce((m, p) => add(m, mul(p, 1 / root.length)), [0, 0, 0] as Vec3)
+    // Two rows tucked inside the body, so the seam has no gap.
+    const inner = (d: number, k: number) => root.map((p) => add(add(rc, mul(sub(p, rc), k)), [-side * d, 0, 0]))
+    const M = 34
+    const ss = [...Array.from({ length: M + 1 }, (_, i) => (i / M) * shellEnd * sleeveLen), ...(cuffH ? [sleeveLen * (shellEnd + (1 - shellEnd) * 0.5), sleeveLen] : [])]
+    const rows: Vec3[][] = [inner(40, 0.78), inner(16, 0.92), ...ss.map(ringAt)]
     const shellRows = cuffH ? rows.length - 3 : rows.length - 1
     parts.push(splitRows(side > 0 ? 'sleeve-left' : 'sleeve-right', rows, 0, shellRows, 'shell')!)
     if (cuffH) parts.push(splitRows(side > 0 ? 'cuff-left' : 'cuff-right', rows, shellRows, rows.length - 1, 'trim')!)
   }
 
   const torsoTargets = ['torso', 'hem', 'neckband', 'pocket']
-  const chestZ = aA * k
+  const aA = halfWidth(yA)
+  const frontZ = (x: number, y: number) => surfaceZ(torsoRows, x, y, true, aA * kf)
 
   if (g === 'hoodie') {
     const h = spec.details.hoodie
@@ -359,9 +429,9 @@ function topModel(spec: GarmentSpec, b: Body): GarmentModel {
         const x = p0[0]
         const path: Vec3[] = [
           [x, p0[1], p0[2] + 4],
-          [x * 1.04, p0[1] - 70, chestZ * 0.92 + 6],
-          [x * 1.08, p0[1] - 180, chestZ + 9],
-          [x * 1.1, p0[1] - 290, chestZ + 10],
+          [x * 1.04, p0[1] - 70, frontZ(x * 1.04, p0[1] - 70) + 7],
+          [x * 1.08, p0[1] - 180, frontZ(x * 1.08, p0[1] - 180) + 8],
+          [x * 1.1, p0[1] - 290, frontZ(x * 1.1, p0[1] - 290) + 9],
         ]
         parts.push(tube(`cord-${s}`, 'trim', path, 4))
         parts.push(tube(`aglet-${s}`, 'hardware', [path[3], add(path[3], [0, -32, 0])], 4.6))
@@ -381,13 +451,13 @@ function topModel(spec: GarmentSpec, b: Body): GarmentModel {
       for (let i = 0; i <= PR; i++) {
         const s = i / PR
         const y = y0 + hh * s
-        const a = circAt(y) / per
+        const a = halfWidth(y)
         const hw = halfW(s)
         pRows.push(
           Array.from({ length: PC + 1 }, (_, j) => {
             const u = lerp(-1, 1, j / PC)
             const x = u * hw
-            const z = a * k * Math.sqrt(Math.max(0, 1 - (x / a) ** 2))
+            const z = a * kf * Math.max(0, 1 - Math.abs(x / a) ** SE) ** (1 / SE)
             // Standing off the body a little more at the open sides.
             const lift = 3 + 5 * smooth(0.7, 1, Math.abs(u)) * (1 - smooth(0.85, 1, s))
             return [x, y, z + lift] as Vec3
@@ -414,27 +484,45 @@ function topModel(spec: GarmentSpec, b: Body): GarmentModel {
 
   if (g === 'shirt') {
     const sh = spec.details.shirt
-    // Collar: a stand, then the fall turned down over it, open at the front.
-    const scale = { narrow: 1.12, classic: 1.2, wide: 1.3 }[sh.collar]
-    const pointDrop = { narrow: 45, classic: 60, wide: 78 }[sh.collar]
+    // Collar: a 34 mm stand round the neck, then the fall folded down over it,
+    // resting on the shoulders and opening into two points at the front.
+    const fallW = { narrow: 38, classic: 45, wide: 52 }[sh.collar]
+    const pointDrop = { narrow: 55, classic: 68, wide: 80 }[sh.collar]
+    const spread = { narrow: 8, classic: 20, wide: 38 }[sh.collar]
     const neckRing = (t: number): Vec3 => [an * Math.cos(t), yN(t), bn * Math.sin(t) + neckZ]
     const C0 = 96
     // Around the neck from just right of centre front to just left of it.
-    const cols = Array.from({ length: C0 + 1 }, (_, j) => ((98 + (j / C0) * 344) * Math.PI) / 180)
+    const cols = Array.from({ length: C0 + 1 }, (_, j) => ((96 + (j / C0) * 348) * Math.PI) / 180)
     const front = (t: number) => {
       const d = Math.abs(((((t * 180) / Math.PI - 90 + 540) % 360) - 180))
-      return Math.exp(-((d / 26) ** 2))
+      return Math.exp(-((d / 30) ** 2))
     }
-    const collarRows: Vec3[][] = [0, 1, 2, 3].map((r) =>
-      cols.map((t) => {
-        const p = neckRing(t)
-        if (r === 0) return p
-        if (r === 1) return [p[0] * 1.02, p[1] + 34, p[2] * 1.02 - 2] as Vec3
-        if (r === 2) return [p[0] * 1.1, p[1] + 38, p[2] * 1.1 - 2] as Vec3
-        const f = front(t)
-        return [p[0] * (scale + 0.12 * f), p[1] - 14 - pointDrop * f, p[2] * (scale + 0.1 * f) + 4] as Vec3
-      }),
-    )
+    const collarRows: Vec3[][] = [[], [], [], [], []]
+    for (const t of cols) {
+      const p = neckRing(t)
+      const rl = Math.hypot(p[0], p[2] - neckZ) || 1
+      const R: Vec3 = [p[0] / rl, 0, (p[2] - neckZ) / rl]
+      const f = front(t)
+      const c = Math.abs(Math.cos(t))
+      const back = Math.max(0, -Math.sin(t))
+      const stand = add(add(p, mul(R, -1)), [0, 34, 0])
+      const fold = add(stand, add(mul(R, 6), [0, 3, 0]))
+      const edge = add(p, add(mul(R, fallW * (0.78 + 0.22 * c) + 4), [Math.sign(p[0]) * spread * f, -(fallW * (0.3 * c + 0.6 * back)) - pointDrop * f + 3, 0]))
+      const isFront = p[2] > neckZ
+      const sz = surfaceZ(torsoRows, edge[0], edge[1], isFront, edge[2])
+      edge[2] = isFront ? Math.max(edge[2], sz + 6) : Math.min(edge[2], sz - 6)
+      collarRows[0].push(p)
+      collarRows[1].push(stand)
+      collarRows[2].push(fold)
+      collarRows[4].push(edge)
+      collarRows[3].push(R)
+    }
+    // Smooth the resting edge so it lies as one clean line, then round the fold.
+    for (let pass = 0; pass < 4; pass++) {
+      const e = collarRows[4].map((q) => [...q] as Vec3)
+      for (let j = 1; j < e.length - 1; j++) collarRows[4][j] = lerp3(e[j], lerp3(e[j - 1], e[j + 1], 0.5), 0.6)
+    }
+    collarRows[3] = collarRows[3].map((R, j) => add(lerp3(collarRows[2][j], collarRows[4][j], 0.45), add(mul(R, 9), [0, 6, 0])))
     parts.push(grid('collar', 'shell', collarRows, false))
     const btns = 7
     const placketTop = L - frontDrop - 20
@@ -488,8 +576,6 @@ function trousersModel(spec: GarmentSpec, b: Body): GarmentModel {
   const t = spec.details.trousers
   const parts: Part[] = []
   const decals: Decal[] = []
-  const k = 0.74
-  const per = perimeter(k)
   const waistC = (b.waist ?? 810) + { slim: 20, regular: 40, relaxed: 70, oversized: 110 }[spec.fit]
   const seatC = (b.seat ?? 1020) + { slim: 50, regular: 90, relaxed: 150, oversized: 240 }[spec.fit]
   const L = (b.waistToFloor ?? 1160) - { cropped: 110, regular: 35, long: 10 }[spec.length]
@@ -501,13 +587,29 @@ function trousersModel(spec: GarmentSpec, b: Body): GarmentModel {
   const kneeC = (b.knee ?? 410) + { slim: 60, straight: 120, wide: 290 }[t.leg] + { slim: 0, regular: 10, relaxed: 30, oversized: 60 }[spec.fit]
   const hemC = { slim: 340, straight: 430, wide: 600 }[t.leg] * kneeScale + { slim: 0, regular: 0, relaxed: 20, oversized: 50 }[spec.fit]
   const wbH = { narrow: 30, standard: 40, wide: 55 }[t.waistband]
-  const rThigh = thighC / TAU
 
+  // Hip and seat: a rounded box, deeper at the back for the seat.
+  const kf = 0.6
+  const kb = 0.7
+  const per = sePerimeter(kf, kb)
   const legC = (y: number) => {
     if (y >= yKnee) return lerp(kneeC, thighC, smooth(yKnee, yCrotch, y))
     return lerp(hemC, kneeC, smooth(0, yKnee, y) ** 0.8)
   }
-  const bodyC = (y: number) => (y >= ySeat ? lerp(seatC, waistC, smooth(ySeat, L, y)) : seatC * lerp(0.97, 1, smooth(yCrotch, ySeat, y)))
+  const bodyC = (y: number) => (y >= ySeat ? lerp(seatC, waistC, smooth(ySeat, L, y) ** 0.9) : seatC * lerp(0.98, 1, smooth(yCrotch, ySeat, y)))
+  // At the crotch each leg fills half the hip; below it the legs part and taper.
+  const aC = bodyC(yCrotch) / per
+  const half = aC / 2
+  const ellipseRz = (c: number, rx: number) => {
+    let lo = rx * 0.5
+    let hi = rx * 3
+    for (let i = 0; i < 30; i++) {
+      const m = (lo + hi) / 2
+      if (rx * perimeter(m / rx) < c) lo = m
+      else hi = m
+    }
+    return (lo + hi) / 2
+  }
 
   const N = 64
   const thetas = Array.from({ length: N }, (_, j) => (j / N) * TAU)
@@ -515,17 +617,30 @@ function trousersModel(spec: GarmentSpec, b: Body): GarmentModel {
   for (let i = 0; i <= 44; i++) ys.push(lerp(0, L - wbH, i / 44))
   ys.push(L - wbH + 6, L - wbH / 2, L)
   const rows = ys.map((y) => {
-    const w = smooth(yCrotch + 60, yCrotch - 50, y)
-    const a = bodyC(y) / per
+    // Leg ring: round at the hem and knee, filling half the hip at the crotch.
     const r = legC(y) / TAU
-    const cx = Math.max(rThigh, r) + 6
-    return thetas.map((th) => {
-      const dx = Math.max(0, a * Math.cos(th))
-      const dz = a * k * Math.sin(th)
-      const cx2 = cx + r * Math.cos(th)
-      const cz2 = r * 0.95 * Math.sin(th)
-      const out = y > L - wbH ? 1.012 : 1
-      return [lerp(dx, cx2, w) * out, y, lerp(dz, cz2, w) * out] as Vec3
+    const up = smooth(yKnee - 80, yCrotch, y)
+    const rx = lerp(r, half, up)
+    const rz = y >= yCrotch ? ellipseRz(thighC, half) : lerp(r * 1.02, ellipseRz(thighC, half), up)
+    const cx = lerp(half + 8, half, smooth(0, yCrotch, y))
+    // Half the hip, as a D: the outer arc of the hip box, closed by the centre seam.
+    const w = smooth(yCrotch - 15, yCrotch + 110, y)
+    const a = bodyC(y) / per
+    const out = y > L - wbH ? 1.012 : 1
+    return thetas.map((th0) => {
+      const th = th0 > Math.PI ? th0 - TAU : th0
+      const D = (aa: number): [number, number] => {
+        if (Math.abs(th) <= (3 * Math.PI) / 4) return sePoint((th * 2) / 3, aa, aa * kf, aa * kb)
+        const u = th > 0 ? (th - (3 * Math.PI) / 4) / (Math.PI / 2) : (th + (5 * Math.PI) / 4) / (Math.PI / 2)
+        return [-1, lerp(aa * kf, -aa * kb, u)]
+      }
+      const d = D(a)
+      // Take the leg point in the same direction from the leg's centre, so the two
+      // shapes blend straight across instead of sliding round.
+      const dc = D(aC)
+      const psi = Math.atan2(dc[1], dc[0] - half)
+      const leg: [number, number] = [cx + rx * Math.cos(psi), rz * Math.sin(psi)]
+      return [lerp(leg[0], d[0], w) * out, y, lerp(leg[1], d[1], w) * out] as Vec3
     })
   })
   const wbFrom = ys.length - 3
@@ -539,8 +654,10 @@ function trousersModel(spec: GarmentSpec, b: Body): GarmentModel {
   if (t.beltLoops) {
     for (const deg of [30, 75, 150, 210, 270, 330, 105]) {
       const th = (deg * Math.PI) / 180
-      const p: Vec3 = [aW * 1.02 * Math.cos(th), L - wbH / 2 + 2, aW * k * 1.02 * Math.sin(th)]
-      parts.push(plate(`loop-${deg}`, 'shell', p, [Math.cos(th) / aW, 0, Math.sin(th) / (aW * k)], 11, wbH + 14, 3))
+      const [x, z] = sePoint(th, aW * 1.03, aW * kf * 1.03, aW * kb * 1.03)
+      const [x2, z2] = sePoint(th + 0.01, aW, aW * kf, aW * kb)
+      const [x1, z1] = sePoint(th - 0.01, aW, aW * kf, aW * kb)
+      parts.push(plate(`loop-${deg}`, 'shell', [x, L - wbH / 2 + 2, z], [z2 - z1, 0, -(x2 - x1)], 11, wbH + 14, 3))
     }
   }
   const targets = ['leg-left', 'leg-right', 'waistband-leg-left', 'waistband-leg-right']
