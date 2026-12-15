@@ -24,30 +24,58 @@ describe('flat meshing', () => {
   })
 })
 
+import type { GarmentSpec } from '@/lib/spec/schema'
+
+function checkDrape(spec: GarmentSpec) {
+  const job = setupDrape(spec)
+  runDrape(job, 160)
+  const c = job.cloth
+  // Settled.
+  expect(c.meanSpeed()).toBeLessThan(30)
+  // Nothing left inside the body.
+  const gr = [0, 0, 0]
+  let inside = 0
+  for (let p = 0; p < c.n; p++) if (sample(job.grid, c.x[p * 3], c.x[p * 3 + 1], c.x[p * 3 + 2], gr) < -3) inside++
+  expect(inside / c.n).toBeLessThan(0.01)
+  // Seams closed: every sewn point within a few millimetres of its partner, and no seam
+  // left gaping (one seam sewn the wrong way round drags a whole sleeve).
+  const gaps = c.setup.seams.map((s) => {
+    const q = [0, 1, 2].map((k) => c.x[s.b0 * 3 + k] * (1 - s.t) + c.x[s.b1 * 3 + k] * s.t)
+    return Math.hypot(c.x[s.a * 3] - q[0], c.x[s.a * 3 + 1] - q[1], c.x[s.a * 3 + 2] - q[2])
+  })
+  gaps.sort((a, b) => a - b)
+  expect(gaps[Math.floor(gaps.length * 0.95)]).toBeLessThan(6)
+  expect(gaps[gaps.length - 1]).toBeLessThan(30)
+  const m = drapedModel(job)
+  expect(m.parts.length).toBeGreaterThanOrEqual(4)
+  for (const p of m.parts) expect(p.positions.every(Number.isFinite)).toBe(true)
+}
+
 describe('drape', () => {
   for (const g of DRAPEABLE) {
-    it(`sews and settles the ${g} on the avatar`, () => {
-      const job = setupDrape(switchGarment(DEFAULT_SPEC, g))
-      runDrape(job, 160)
-      const c = job.cloth
-      // Settled.
-      expect(c.meanSpeed()).toBeLessThan(30)
-      // Nothing left inside the body.
-      const gr = [0, 0, 0]
-      let inside = 0
-      for (let p = 0; p < c.n; p++) if (sample(job.grid, c.x[p * 3], c.x[p * 3 + 1], c.x[p * 3 + 2], gr) < -3) inside++
-      expect(inside / c.n).toBeLessThan(0.01)
-      // Seams closed: every sewn point within a few millimetres of its partner.
-      const setup = (c as unknown as { setup: { seams: { a: number; b0: number; b1: number; t: number }[] } }).setup
-      const gaps = setup.seams.map((s) => {
-        const q = [0, 1, 2].map((k) => c.x[s.b0 * 3 + k] * (1 - s.t) + c.x[s.b1 * 3 + k] * s.t)
-        return Math.hypot(c.x[s.a * 3] - q[0], c.x[s.a * 3 + 1] - q[1], c.x[s.a * 3 + 2] - q[2])
-      })
-      gaps.sort((a, b) => a - b)
-      expect(gaps[Math.floor(gaps.length * 0.95)]).toBeLessThan(6)
-      const m = drapedModel(job)
-      expect(m.parts.length).toBeGreaterThanOrEqual(4)
-      for (const p of m.parts) expect(p.positions.every(Number.isFinite)).toBe(true)
-    }, 60000)
+    it(`sews and settles the ${g} on the avatar`, () => checkDrape(switchGarment(DEFAULT_SPEC, g)), 60000)
   }
+  it('sews the shirt with a back box pleat', () => {
+    const s = switchGarment(DEFAULT_SPEC, 'shirt')
+    checkDrape({ ...s, details: { ...s.details, shirt: { ...s.details.shirt, boxPleat: true } } })
+  }, 60000)
+  for (const g of ['tshirt', 'shirt'] as const) {
+    it(`sews and settles the ${g} on the women's avatar`, () => checkDrape({ ...switchGarment(DEFAULT_SPEC, g), sizeProfile: 'womenswear' }), 60000)
+  }
+})
+
+describe("women's avatar", () => {
+  it('measures the chest over the bust', () => {
+    const spec = { ...switchGarment(DEFAULT_SPEC, 'tshirt'), sizeProfile: 'womenswear' as const }
+    const job = setupDrape(spec)
+    const men = setupDrape(switchGarment(DEFAULT_SPEC, 'tshirt'))
+    // The bust stands further forward than a men's chest of similar size.
+    const front = (j: typeof job, y: number) => {
+      const g = [0, 0, 0]
+      let z = 300
+      while (z > 0 && sample(j.grid, 80, y, z, g) > 0) z -= 1
+      return z
+    }
+    expect(front(job, job.body.marks.armpitY - 40)).toBeGreaterThan(front(men, men.body.marks.armpitY - 40) + 10)
+  }, 60000)
 })

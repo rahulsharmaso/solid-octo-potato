@@ -41,9 +41,10 @@ The studio shows no prices. Costing code stays in `lib/costing.ts` for later fac
 
 For all four garments (T-shirt, shirt, hoodie and chinos) the 3D view sews the actual FreeSewing pattern pieces, the same ones you export, onto an avatar and lets the cloth settle, the way CLO3D does. Change a measurement, the fit or a detail, by hand or through the assistant, and it re-drapes from the new pieces.
 
-- **Avatar** (`lib/drape/body.ts`): built from the body measurements as smooth ellipse slices for the torso and capsules for neck, head, arms and legs, then baked into a signed distance grid for fast collision. No scanned body or third-party weights.
+- **Avatar** (`lib/drape/body.ts`): built from the body measurements as smooth ellipse slices for the torso and capsules for neck, head, arms and legs, then baked into a signed distance grid for fast collision. No scanned body or third-party weights. There are two forms, picked by Body (Men or Women) in the Garment panel. The women's form follows the underbust and high bust for the ribcage and adds a shaped bust, placed so the tape round it reads the chart's chest measurement.
 - **Pieces** (`lib/drape/mesh.ts`): each flat piece is triangulated inside its sewing line.
 - **Placement and seams** (`lib/drape/index.ts`): each garment has a layout that wraps its pieces round the avatar and lists which edges sew to which, by the pattern's own landmarks (side seams, raglan joins, hood crown, crotch, yoke, collar stand, rib bands and cuffs). The shirt's collar and stand are treated as interfaced, so they hold their shape and the collar's fold stays pressed.
+- **Fabric** (`data/fabrics.json`, `hand`): each fabric has a hand (fluid, soft, medium, crisp or stiff) that sets how much it resists bending, scaled by its weight, and how much it grips the body. Viscose falls in soft folds, poplin holds a crease, denim and the interfaced waistband keep their line.
 - **Solver** (`lib/drape/solver.ts`): position-based cloth with stretch and bend limits per fabric, seams that pull shut over the first half second, friction against the body and a snug waistband. It runs in a Web Worker so the page stays responsive.
 
 Toggles in the canvas dock: Drape on or off, and the avatar shown or hidden. Limits today: no self-collision, so folds can pass through each other; pockets and sleeve plackets are not sewn yet, and the shirt's button plackets are drawn as a closed centre front; and it is slower and less robust than CLO3D's solver.
@@ -59,7 +60,7 @@ It already has factory-style patterns for all four garments, it is MIT licensed,
 ```bash
 npm install
 npm run dev          # http://localhost:3000
-npm test             # 37 tests: schema, parser, all garments, seam allowance, exports, consumption
+npm test             # schema, parser, all garments, seam allowance, exports, consumption, drape
 npm run demo         # writes sample outputs to samples/
 npm run build        # production build (what Vercel runs)
 ```

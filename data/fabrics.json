@@ -15,7 +15,8 @@
       "garments": [
         "tshirt"
       ],
-      "stretch": "medium"
+      "stretch": "medium",
+      "hand": "soft"
     },
     {
       "id": "cotton-jersey-150",
@@ -30,7 +31,8 @@
       "garments": [
         "tshirt"
       ],
-      "stretch": "medium"
+      "stretch": "medium",
+      "hand": "soft"
     },
     {
       "id": "cotton-jersey-240",
@@ -45,7 +47,8 @@
       "garments": [
         "tshirt"
       ],
-      "stretch": "low"
+      "stretch": "low",
+      "hand": "medium"
     },
     {
       "id": "organic-jersey-180",
@@ -60,7 +63,8 @@
       "garments": [
         "tshirt"
       ],
-      "stretch": "medium"
+      "stretch": "medium",
+      "hand": "soft"
     },
     {
       "id": "slub-jersey-160",
@@ -75,7 +79,8 @@
       "garments": [
         "tshirt"
       ],
-      "stretch": "medium"
+      "stretch": "medium",
+      "hand": "soft"
     },
     {
       "id": "stretch-jersey-200",
@@ -90,7 +95,8 @@
       "garments": [
         "tshirt"
       ],
-      "stretch": "high"
+      "stretch": "high",
+      "hand": "soft"
     },
     {
       "id": "pique-220",
@@ -105,7 +111,8 @@
       "garments": [
         "tshirt"
       ],
-      "stretch": "low"
+      "stretch": "low",
+      "hand": "medium"
     },
     {
       "id": "triblend-145",
@@ -120,7 +127,8 @@
       "garments": [
         "tshirt"
       ],
-      "stretch": "medium"
+      "stretch": "medium",
+      "hand": "fluid"
     },
     {
       "id": "modal-jersey-170",
@@ -135,7 +143,8 @@
       "garments": [
         "tshirt"
       ],
-      "stretch": "high"
+      "stretch": "high",
+      "hand": "fluid"
     },
     {
       "id": "poly-jersey-160",
@@ -150,7 +159,8 @@
       "garments": [
         "tshirt"
       ],
-      "stretch": "medium"
+      "stretch": "medium",
+      "hand": "fluid"
     },
     {
       "id": "cotton-fleece-320",
@@ -165,7 +175,8 @@
       "garments": [
         "hoodie"
       ],
-      "stretch": "low"
+      "stretch": "low",
+      "hand": "crisp"
     },
     {
       "id": "cotton-fleece-400",
@@ -180,7 +191,8 @@
       "garments": [
         "hoodie"
       ],
-      "stretch": "low"
+      "stretch": "low",
+      "hand": "crisp"
     },
     {
       "id": "cotton-terry-300",
@@ -195,7 +207,8 @@
       "garments": [
         "hoodie"
       ],
-      "stretch": "low"
+      "stretch": "low",
+      "hand": "medium"
     },
     {
       "id": "organic-terry-340",
@@ -210,7 +223,8 @@
       "garments": [
         "hoodie"
       ],
-      "stretch": "low"
+      "stretch": "low",
+      "hand": "crisp"
     },
     {
       "id": "polycotton-fleece-280",
@@ -225,7 +239,8 @@
       "garments": [
         "hoodie"
       ],
-      "stretch": "low"
+      "stretch": "low",
+      "hand": "medium"
     },
     {
       "id": "waffle-260",
@@ -240,7 +255,8 @@
       "garments": [
         "hoodie"
       ],
-      "stretch": "medium"
+      "stretch": "medium",
+      "hand": "medium"
     },
     {
       "id": "scuba-320",
@@ -255,7 +271,8 @@
       "garments": [
         "hoodie"
       ],
-      "stretch": "medium"
+      "stretch": "medium",
+      "hand": "stiff"
     },
     {
       "id": "poly-loopknit-260",
@@ -270,7 +287,8 @@
       "garments": [
         "hoodie"
       ],
-      "stretch": "low"
+      "stretch": "low",
+      "hand": "medium"
     },
     {
       "id": "poly-fleece-300",
@@ -285,7 +303,8 @@
       "garments": [
         "hoodie"
       ],
-      "stretch": "low"
+      "stretch": "low",
+      "hand": "medium"
     },
     {
       "id": "cotton-poplin-120",
@@ -300,7 +319,8 @@
       "garments": [
         "shirt"
       ],
-      "stretch": "none"
+      "stretch": "none",
+      "hand": "medium"
     },
     {
       "id": "oxford-140",
@@ -315,7 +335,8 @@
       "garments": [
         "shirt"
       ],
-      "stretch": "none"
+      "stretch": "none",
+      "hand": "medium"
     },
     {
       "id": "chambray-130",
@@ -330,7 +351,8 @@
       "garments": [
         "shirt"
       ],
-      "stretch": "none"
+      "stretch": "none",
+      "hand": "soft"
     },
     {
       "id": "linen-160",
@@ -345,7 +367,8 @@
       "garments": [
         "shirt"
       ],
-      "stretch": "none"
+      "stretch": "none",
+      "hand": "crisp"
     },
     {
       "id": "linen-cotton-150",
@@ -360,7 +383,8 @@
       "garments": [
         "shirt"
       ],
-      "stretch": "none"
+      "stretch": "none",
+      "hand": "medium"
     },
     {
       "id": "flannel-170",
@@ -375,7 +399,8 @@
       "garments": [
         "shirt"
       ],
-      "stretch": "none"
+      "stretch": "none",
+      "hand": "soft"
     },
     {
       "id": "seersucker-120",
@@ -390,7 +415,8 @@
       "garments": [
         "shirt"
       ],
-      "stretch": "none"
+      "stretch": "none",
+      "hand": "medium"
     },
     {
       "id": "viscose-rayon-120",
@@ -405,7 +431,8 @@
       "garments": [
         "shirt"
       ],
-      "stretch": "none"
+      "stretch": "none",
+      "hand": "fluid"
     },
     {
       "id": "poly-poplin-110",
@@ -420,7 +447,8 @@
       "garments": [
         "shirt"
       ],
-      "stretch": "none"
+      "stretch": "none",
+      "hand": "soft"
     },
     {
       "id": "cotton-twill-260",
@@ -435,7 +463,8 @@
       "garments": [
         "trousers"
       ],
-      "stretch": "low"
+      "stretch": "low",
+      "hand": "crisp"
     },
     {
       "id": "cotton-twill-300",
@@ -450,7 +479,8 @@
       "garments": [
         "trousers"
       ],
-      "stretch": "none"
+      "stretch": "none",
+      "hand": "crisp"
     },
     {
       "id": "denim-12oz",
@@ -465,7 +495,8 @@
       "garments": [
         "trousers"
       ],
-      "stretch": "none"
+      "stretch": "none",
+      "hand": "stiff"
     },
     {
       "id": "stretch-denim-11oz",
@@ -480,7 +511,8 @@
       "garments": [
         "trousers"
       ],
-      "stretch": "low"
+      "stretch": "low",
+      "hand": "crisp"
     },
     {
       "id": "corduroy-300",
@@ -495,7 +527,8 @@
       "garments": [
         "trousers"
       ],
-      "stretch": "none"
+      "stretch": "none",
+      "hand": "crisp"
     },
     {
       "id": "linen-220",
@@ -510,7 +543,8 @@
       "garments": [
         "trousers"
       ],
-      "stretch": "none"
+      "stretch": "none",
+      "hand": "crisp"
     },
     {
       "id": "ripstop-220",
@@ -525,7 +559,8 @@
       "garments": [
         "trousers"
       ],
-      "stretch": "none"
+      "stretch": "none",
+      "hand": "crisp"
     },
     {
       "id": "suiting-260",
@@ -540,7 +575,8 @@
       "garments": [
         "trousers"
       ],
-      "stretch": "low"
+      "stretch": "low",
+      "hand": "medium"
     },
     {
       "id": "poly-twill-240",
@@ -555,7 +591,8 @@
       "garments": [
         "trousers"
       ],
-      "stretch": "low"
+      "stretch": "low",
+      "hand": "medium"
     },
     {
       "id": "poly-jersey-180",
@@ -568,7 +605,8 @@
       "sublimationOk": true,
       "role": "lining",
       "garments": [],
-      "stretch": "medium"
+      "stretch": "medium",
+      "hand": "soft"
     },
     {
       "id": "poly-cotton-pocketing",
@@ -581,7 +619,8 @@
       "sublimationOk": false,
       "role": "pocketing",
       "garments": [],
-      "stretch": "none"
+      "stretch": "none",
+      "hand": "medium"
     },
     {
       "id": "poly-rib-2x2",
@@ -594,7 +633,8 @@
       "sublimationOk": true,
       "role": "rib",
       "garments": [],
-      "stretch": "high"
+      "stretch": "high",
+      "hand": "medium"
     },
     {
       "id": "fusible-interfacing",
@@ -607,7 +647,8 @@
       "sublimationOk": false,
       "role": "interfacing",
       "garments": [],
-      "stretch": "none"
+      "stretch": "none",
+      "hand": "medium"
     }
   ],
   "trims": {

@@ -49,7 +49,7 @@ export class Cloth {
   n: number
   time = 0
   private seamRest: Float64Array
-  private setup: ClothSetup
+  readonly setup: ClothSetup
   private g = [0, 0, 0]
 
   constructor(

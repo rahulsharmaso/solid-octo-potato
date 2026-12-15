@@ -56,19 +56,36 @@ export interface DrapeJob {
   fabric: Fabric
 }
 
-const fabrics = (fabricsData as unknown as { fabrics: { id: string; gsm: number; stretch?: string }[] }).fabrics
+type Hand = 'fluid' | 'soft' | 'medium' | 'crisp' | 'stiff'
+const fabrics = (fabricsData as unknown as { fabrics: { id: string; gsm: number; stretch?: string; hand?: Hand }[] }).fabrics
 
-/** Cloth settings from the fabric's weight and stretch. */
+/**
+ * How a fabric resists folding, apart from its weight: the fibre and the weave. Viscose
+ * and modal pour off the body, linen and twill hold a crease, denim and scuba stand away.
+ */
+const HAND: Record<Hand, { bend: number; friction: number }> = {
+  fluid: { bend: 0.12, friction: 0.22 },
+  soft: { bend: 0.5, friction: 0.3 },
+  medium: { bend: 1, friction: 0.35 },
+  crisp: { bend: 2.6, friction: 0.4 },
+  stiff: { bend: 5, friction: 0.42 },
+}
+
+/** Cloth settings from the fabric's weight, stretch and hand. */
 export function fabricFor(spec: GarmentSpec): Fabric {
   const f = fabrics.find((x) => x.id === spec.shellFabricId)
   const gsm = f?.gsm ?? 180
   const stretch = f?.stretch ?? (spec.garment === 'shirt' || spec.garment === 'trousers' ? 'none' : 'medium')
+  const hand = HAND[f?.hand ?? 'medium']
+  // Napped faces (fleece, terry, cord) catch on skin more than smooth ones.
+  const nap = f && /fleece|terry|corduroy|flannel/.test(f.id) ? 0.12 : 0
   return {
     // Per-substep stiffness. Above about 0.7 the passes start to fight and the cloth shivers.
     stretch: { none: 0.7, low: 0.66, medium: 0.6, high: 0.5 }[stretch as 'none'] ?? 0.6,
-    // Bend grows steeply with weight: a 400 gsm fleece folds far less than a 145 gsm tee.
-    bend: Math.min(0.2, 0.0035 * (gsm / 150) ** 2.4),
-    friction: 0.35,
+    // Bend grows steeply with weight (a 400 gsm fleece folds far less than a 145 gsm tee),
+    // then the fibre and weave scale it.
+    bend: Math.min(0.3, 0.01 * (gsm / 150) ** 2 * hand.bend),
+    friction: hand.friction + nap,
     thickness: 2 + gsm / 200,
   }
 }
@@ -400,6 +417,8 @@ function trousersLayout({ m, pieces, fabric, len, path }: LayoutCtx): Layout {
     spacing: 6,
     trim: true,
     grip: true,
+    // Waistbands are interfaced, so the band keeps its line instead of folding into a V.
+    stiff: true,
     place: (p) => {
       const q = onEdge(p.x / l)
       return [q[0] * 1.02, q[1] + (h - p.y) + 3, q[2] * 1.02]
@@ -685,7 +704,7 @@ function shirtLayout({ m, pieces, fabric, len, path, points }: LayoutCtx): Layou
     seams.push({ a: { from: [f, 'armhole'], to: [f, 'bballEnd'] }, b: { from: ['back', 'armhole', sd], to: ['back', 'bballEnd', sd] } })
     seams.push({ a: { from: [f, 'armhole'], to: [f, 'shoulder'], via: [f, 'armholePitch'] }, b: { from: [sl, 'bicepsRight'], to: [sl, 'top'], via: [sl, 'frontNotch'] } })
     seams.push({ a: { from: ['yoke', 'shoulder', sd], to: ['yoke', 'armholeYokeSplit', sd] }, b: { from: [sl, 'top'], to: [sl, 'ys'] } })
-    seams.push({ a: { from: ['back', 'armholeYokeSplit', sd], to: ['back', 'armhole', sd] }, b: { from: [sl, 'ys'], to: [sl, 'bicepsLeft'], via: [sl, 'backNotch'] } })
+    seams.push({ a: { from: ['back', 'armholeYokeSplit', sd], to: ['back', 'armhole', sd] }, b: { from: [sl, 'ys'], to: [sl, 'bicepsLeft'] } })
     seams.push({ a: { from: [sl, 'bicepsLeft'], to: [sl, 'wristLeft'] }, b: { from: [sl, 'bicepsRight'], to: [sl, 'wristRight'] } })
   }
 
@@ -802,7 +821,8 @@ function arc(mesh: FlatMesh, from: number, to: number, via?: number): number[] {
   }
   const f = walk(1)
   const b = walk(-1)
-  if (via !== undefined) return f.includes(via) ? f : b
+  // A via that merged into an end point says nothing about the direction.
+  if (via !== undefined && via !== from && via !== to) return f.includes(via) ? f : b
   return f.length <= b.length ? f : b
 }
 
@@ -817,6 +837,33 @@ function arcParams(pos: (i: number) => Pt, ids: number[]) {
   return cum.map((c) => c / L)
 }
 
+/** The named points listed in keys, each moved to the nearest point on the closed outline. */
+function snapToOutline(poly: Pt[], named: Record<string, Pt>, keys: string[]): Record<string, Pt> {
+  const out: Record<string, Pt> = { ...named }
+  for (const k of keys) {
+    const q = named[k]
+    if (!q) continue
+    let best = q
+    let bd = Infinity
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i]
+      const b = poly[(i + 1) % poly.length]
+      const dx = b.x - a.x
+      const dy = b.y - a.y
+      const l2 = dx * dx + dy * dy || 1
+      const t = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2))
+      const p = { x: a.x + dx * t, y: a.y + dy * t }
+      const d = Math.hypot(p.x - q.x, p.y - q.y)
+      if (d < bd) {
+        bd = d
+        best = p
+      }
+    }
+    out[k] = bd > 0.5 ? best : q
+  }
+  return out
+}
+
 export function setupDrape(spec: GarmentSpec, size?: Size, spacing = 13): DrapeJob {
   const layoutFor = LAYOUTS[spec.garment]
   if (!layoutFor) throw new Error(`No drape layout for ${spec.garment}`)
@@ -824,7 +871,7 @@ export function setupDrape(spec: GarmentSpec, size?: Size, spacing = 13): DrapeJ
   const { sized, points } = draftSizeWithPoints(spec, sz)
   const bodyM = bodyFor(spec)
   const top = spec.garment !== 'trousers'
-  const body = buildMannequin(bodyM, { armAngle: 52, legs: !top })
+  const body = buildMannequin(bodyM, { armAngle: 52, legs: !top, female: spec.sizeProfile === 'womenswear' })
   const fabric = fabricFor(spec)
   // Half-neckline lengths, front and back, to split a neckband in proportion.
   // Outline between two named points, the short way round.
@@ -878,9 +925,14 @@ export function setupDrape(spec: GarmentSpec, size?: Size, spacing = 13): DrapeJ
   let offset = 0
   for (const inst of layout.instances) {
     const piece = sized.pieces.find((p) => p.id === inst.piece)!
-    const named = inst.named ?? marks[inst.piece] ?? {}
+    const outline = inst.outline ?? piece.sewLine
+    // FreeSewing's named points can sit off the drawn outline (a box pleat widens the back
+    // but leaves its points where they were). Move each seam end onto the outline, or the
+    // mesh grows a spike there and the seam runs the wrong way round.
+    const named = snapToOutline(outline, inst.named ?? marks[inst.piece] ?? {}, inst.keys)
+    inst.named = named
     const keys = inst.keys.map((k) => named[k]).filter((p): p is Pt => !!p)
-    const mesh = meshPiece(inst.outline ?? piece.sewLine, inst.spacing ?? spacing, keys)
+    const mesh = meshPiece(outline, inst.spacing ?? spacing, keys)
     for (const p of mesh.pts) {
       pos.push(...inst.place(p))
       invMass.push(1)
@@ -1037,8 +1089,21 @@ export function runDrape(job: DrapeJob, frames = 150, onFrame?: (f: number) => v
 }
 
 /** The draped pieces as a model for the 3D viewer. */
+/**
+ * Cloth positions for drawing. A seam ties each point of one edge to the matching spot
+ * on the other edge, but the solver leaves a hairline between them, and the body shows
+ * through it as a pale line. Moving each tied point onto its spot closes the seam.
+ */
+export function displayPositions(job: DrapeJob): Float64Array {
+  const x = Float64Array.from(job.cloth.x)
+  for (const s of job.cloth.setup.seams) {
+    for (let k = 0; k < 3; k++) x[s.a * 3 + k] = job.cloth.x[s.b0 * 3 + k] * (1 - s.t) + job.cloth.x[s.b1 * 3 + k] * s.t
+  }
+  return x
+}
+
 export function drapedModel(job: DrapeJob): GarmentModel {
-  const x = job.cloth.x
+  const x = displayPositions(job)
   const parts: Part[] = []
   const min: V3 = [Infinity, Infinity, Infinity]
   const max: V3 = [-Infinity, -Infinity, -Infinity]

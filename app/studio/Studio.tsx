@@ -8,7 +8,7 @@ import { DEFAULT_SPEC, GARMENT_LABELS, GARMENTS, type Garment, type GarmentSpec,
 import { ExportMenu, Measurements } from './files'
 import { loadCurrent, loadDesigns, newId, type SavedDesign, saveDesigns } from './library'
 import type { DesignCommand } from './DesignCanvas'
-import { ColourFields, FabricFields, FillFields, OrderFields, SpecSheet, StyleFields } from './panels'
+import { BodyFields, ColourFields, FabricFields, FillFields, OrderFields, SpecSheet, StyleFields } from './panels'
 import PatternCanvas, { type CanvasCommand } from './PatternCanvas'
 import { Svg } from './ui'
 import type { DrapeState, ViewCommand } from './Viewer3D'
@@ -506,6 +506,7 @@ function Editor(props: { design: SavedDesign; onSave: (d: SavedDesign) => void; 
               {leftTab === 'design' ? (
                 <div className="inspector">
                   <StyleFields spec={spec} update={update} />
+                  <BodyFields spec={spec} update={update} />
                   <FabricFields spec={spec} update={update} />
                   <ColourFields spec={spec} update={update} />
                   <OrderFields spec={spec} update={update} />

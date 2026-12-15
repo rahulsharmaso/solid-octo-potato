@@ -1851,13 +1851,50 @@ input[type='range'] {
   height: 72px;
 }
 
-/* Fabric list */
+/* Fabric picker: the chosen fabric on one row, the rest on demand. */
 
-.fabric-list {
-  display: grid;
+.fabric-picker {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   overflow: hidden;
+}
+
+.fabric-current {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 12px;
+  text-align: left;
+  font-size: 15px;
+}
+
+.fabric-current:hover {
+  background: var(--bg-hover);
+}
+
+.fabric-text {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.fabric-chevron {
+  flex: none;
+  color: var(--fg-muted);
+  transition: transform 0.15s;
+}
+
+.fabric-picker.open .fabric-chevron {
+  transform: rotate(180deg);
+}
+
+.fabric-list {
+  display: grid;
+  max-height: 320px;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
 }
 
 .fabric {

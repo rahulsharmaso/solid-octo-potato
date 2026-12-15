@@ -72,6 +72,49 @@ export interface BodyOptions {
   armAngle?: number
   legs?: boolean
   arms?: boolean
+  /** A women's form: shaped bust over a narrower ribcage, measured from the bust chart. */
+  female?: boolean
+}
+
+/**
+ * Tape-measure girth of a horizontal section at height y: the convex hull of the
+ * outline, since a tape bridges hollows (like the gap between the breasts).
+ */
+function girthAt(dist: (p: V3) => number, y: number, zc: number): number {
+  const pts: [number, number][] = []
+  const N = 96
+  for (let i = 0; i < N; i++) {
+    const t = (i / N) * TAU
+    const dx = Math.cos(t)
+    const dz = Math.sin(t)
+    let lo = 0
+    let hi = 500
+    for (let it = 0; it < 24; it++) {
+      const mid = (lo + hi) / 2
+      if (dist([dx * mid, y, zc + dz * mid]) < 0) lo = mid
+      else hi = mid
+    }
+    pts.push([dx * lo, zc + dz * lo])
+  }
+  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  const crossZ = (o: number[], a: number[], b: number[]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+  const half = (list: [number, number][]) => {
+    const h: [number, number][] = []
+    for (const p of list) {
+      while (h.length >= 2 && crossZ(h[h.length - 2], h[h.length - 1], p) <= 0) h.pop()
+      h.push(p)
+    }
+    h.pop()
+    return h
+  }
+  const hull = [...half(pts), ...half([...pts].reverse())]
+  let L = 0
+  for (let i = 0; i < hull.length; i++) {
+    const a = hull[i]
+    const c = hull[(i + 1) % hull.length]
+    L += Math.hypot(c[0] - a[0], c[1] - a[1])
+  }
+  return L
 }
 
 export function buildMannequin(b: Body, opts: BodyOptions = {}): Mannequin {
@@ -92,19 +135,39 @@ export function buildMannequin(b: Body, opts: BodyOptions = {}): Mannequin {
     const a = circ / perimeter(k)
     return { y, a, b: a * k, z }
   }
-  const slices: Slice[] = [
+  const lower: Slice[] = [
     // Seat and crotch slices sit a little inside the measurement: the thighs blend in
     // there and bring the outline back to the measured seat.
     slice(crotchY - 10, seat * 0.62, 0.42, -6),
     slice(seatY, seat * 0.92, 0.62, -10),
     slice(hipsY, hips, 0.66, -4),
     slice(0, waist, 0.7, 4),
-    slice(armpitY * 0.55, (waist + chest) / 2, 0.7, 6),
-    slice(armpitY, chest, 0.68, 8),
-    slice(armpitY + 50, chest * 0.99, 0.6, 4),
-    slice(hps - 80, chest * 0.9, 0.5, -6),
-    slice(hps - 40, chest * 0.7, 0.55, -10),
   ]
+  // A women's chest measurement goes over the bust. The ribcage under it follows the
+  // underbust and high bust, and the bust itself is two rounded forms on top.
+  const female = !!opts.female
+  const underbust = b.underbust ?? chest * 0.85
+  const highBust = b.highBust ?? chest * 0.94
+  const underbustY = clamp(b.waistToUnderbust ?? 90, 40, armpitY - 70)
+  const bustY = clamp((underbustY + (b.bustPointToUnderbust ?? 100) + (hps - (b.hpsToBust ?? 280))) / 2, underbustY + 30, armpitY - 20)
+  const slices: Slice[] = female
+    ? [
+        ...lower,
+        slice(underbustY, underbust, 0.72, 6),
+        slice(bustY, (underbust + highBust) / 2, 0.7, 6),
+        slice(armpitY, highBust, 0.66, 4),
+        slice(armpitY + 45, highBust * 0.98, 0.58, 0),
+        slice(hps - 80, highBust * 0.9, 0.5, -6),
+        slice(hps - 40, highBust * 0.7, 0.55, -10),
+      ]
+    : [
+        ...lower,
+        slice(armpitY * 0.55, (waist + chest) / 2, 0.7, 6),
+        slice(armpitY, chest, 0.68, 8),
+        slice(armpitY + 50, chest * 0.99, 0.6, 4),
+        slice(hps - 80, chest * 0.9, 0.5, -6),
+        slice(hps - 40, chest * 0.7, 0.55, -10),
+      ]
 
   const neckR = neckC / TAU
   const tipX = s2s / 2
@@ -185,8 +248,46 @@ export function buildMannequin(b: Body, opts: BodyOptions = {}): Mannequin {
     return { m, r: Math.hypot(c.b[0] - c.a[0], c.b[1] - c.a[1], c.b[2] - c.a[2]) / 2 + Math.max(c.ra, c.rb) }
   })
   const K = 28
+  // Bust: a rounded form either side, slightly teardrop (fuller below), centred on the
+  // bust points. How far forward they sit is solved so the tape round the bust, which
+  // bridges the gap between them, reads the chest measurement.
+  const bust: Capsule[] = []
+  if (female) {
+    const rib = slices.find((x) => x.y === bustY)!
+    const R = clamp((chest - underbust) * 0.42 + 30, 48, 95)
+    const bx = clamp((b.bustSpan ?? 170) / 2, 60, rib.a * 0.75)
+    // The ribcage front surface at the bust point's x.
+    const front = rib.z + rib.b * Math.sqrt(Math.max(0, 1 - (bx / rib.a) ** 2))
+    const place = (fwd: number) => {
+      bust.length = 0
+      for (const s of [1, -1]) {
+        const zc = front - R + fwd
+        bust.push({ a: [s * bx * 0.96, bustY + R * 0.45, zc - R * 0.25], b: [s * bx, bustY - R * 0.1, zc], ra: R * 0.72, rb: R })
+      }
+    }
+    const blobs = (p: V3) => {
+      let d = torso(p)
+      for (const c of bust) d = smin(d, capsuleDist(p, c), K * 0.8)
+      return d
+    }
+    let lo = 0
+    let hi = R * 1.4
+    for (let it = 0; it < 18; it++) {
+      const mid = (lo + hi) / 2
+      place(mid)
+      if (girthAt(blobs, bustY, rib.z) < chest) lo = mid
+      else hi = mid
+    }
+    place((lo + hi) / 2)
+  }
+  const bustBounds = bust.map((c) => ({ m: [(c.a[0] + c.b[0]) / 2, (c.a[1] + c.b[1]) / 2, (c.a[2] + c.b[2]) / 2] as V3, r: 220 }))
   const dist = (p: V3) => {
     let d = torso(p)
+    for (let i = 0; i < bust.length; i++) {
+      const b = bustBounds[i]
+      if (Math.hypot(p[0] - b.m[0], p[1] - b.m[1], p[2] - b.m[2]) - b.r > d + K) continue
+      d = smin(d, capsuleDist(p, bust[i]), K * 0.8)
+    }
     for (let i = 0; i < capsules.length; i++) {
       const b = bounds[i]
       if (Math.hypot(p[0] - b.m[0], p[1] - b.m[1], p[2] - b.m[2]) - b.r > d + K) continue
@@ -197,7 +298,7 @@ export function buildMannequin(b: Body, opts: BodyOptions = {}): Mannequin {
 
   return {
     slices,
-    capsules,
+    capsules: [...bust, ...capsules],
     marks: {
       hps,
       neckR,

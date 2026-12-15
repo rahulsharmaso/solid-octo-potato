@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { drapedModel, setupDrape } from '@/lib/drape'
+import { displayPositions, drapedModel, setupDrape } from '@/lib/drape'
 import { extractSurface } from '@/lib/drape/surface'
 import type { GarmentSpec } from '@/lib/spec/schema'
 
@@ -43,7 +43,7 @@ self.onmessage = (e: MessageEvent<{ id: number; key: string; spec: GarmentSpec }
         break
       }
     }
-    const pos = new Float32Array(job.cloth.x)
+    const pos = new Float32Array(displayPositions(job))
     self.postMessage({ id, key, kind: 'frame', positions: pos, sizes }, [pos.buffer])
     if (settled) self.postMessage({ id, key, kind: 'done', model: drapedModel(job) })
     else setTimeout(tick, 0)

@@ -15,6 +15,24 @@ interface PanelProps {
   update: Update
 }
 
+/** Which body the garment is graded and draped on. */
+export function BodyFields({ spec, update }: PanelProps) {
+  return (
+    <Section title="Body">
+      <Segmented
+        label="Body"
+        hideLabel
+        value={spec.sizeProfile}
+        options={[
+          { value: 'menswear', label: 'Men' },
+          { value: 'womenswear', label: 'Women' },
+        ]}
+        onChange={(v) => update((s) => ({ ...s, sizeProfile: v, sizeChartOverrides: {} }))}
+      />
+    </Section>
+  )
+}
+
 export function StyleFields({ spec, update }: PanelProps) {
   const det = <G extends GarmentSpec['garment']>(g: G, patch: Partial<GarmentSpec['details'][G]>) =>
     update((s) => ({ ...s, details: { ...s.details, [g]: { ...s.details[g], ...patch } } }))
@@ -94,19 +112,51 @@ export const shortName = (name: string) => name.replace(/,\s*\d+\s*gsm$/i, '')
 type Fabric = (typeof fabrics.fabrics)[number]
 export const fabricLabel = (f: Fabric) => f.short
 
+const HAND_LABEL: Record<string, string> = {
+  fluid: 'Fluid drape',
+  soft: 'Soft drape',
+  medium: 'Medium drape',
+  crisp: 'Crisp',
+  stiff: 'Stiff',
+}
+
 export function FabricFields({ spec, update }: PanelProps) {
+  const [open, setOpen] = useState(false)
   const shells = fabrics.fabrics.filter((f) => f.role === 'shell' && f.garments.includes(spec.garment))
+  const current = shells.find((f) => f.id === spec.shellFabricId) ?? shells[0]
+  const meta = (f: (typeof shells)[number]) => `${f.gsm} gsm · ${HAND_LABEL[(f as { hand?: string }).hand ?? 'medium']} · ${f.composition}`
   return (
     <Section title="Fabric">
-      <div className="fabric-list" role="radiogroup" aria-label="Fabric">
-        {shells.map((f) => (
-          <button key={f.id} type="button" role="radio" aria-checked={spec.shellFabricId === f.id} className={`fabric${spec.shellFabricId === f.id ? ' on' : ''}`} onClick={() => update((s) => ({ ...s, shellFabricId: f.id }))}>
-            <span className="fabric-name">{f.short}</span>
-            <span className="fabric-meta">
-              {f.gsm} gsm · {f.composition}
-            </span>
-          </button>
-        ))}
+      <div className={`fabric-picker${open ? ' open' : ''}`}>
+        <button type="button" className="fabric-current" aria-expanded={open} aria-haspopup="listbox" onClick={() => setOpen((o) => !o)}>
+          <span className="fabric-text">
+            <span className="fabric-name">{current?.short ?? 'Choose a fabric'}</span>
+            {current && <span className="fabric-meta">{meta(current)}</span>}
+          </span>
+          <svg className="fabric-chevron" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+        {open && (
+          <div className="fabric-list" role="listbox" aria-label="Fabric">
+            {shells.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                role="option"
+                aria-selected={spec.shellFabricId === f.id}
+                className={`fabric${spec.shellFabricId === f.id ? ' on' : ''}`}
+                onClick={() => {
+                  update((s) => ({ ...s, shellFabricId: f.id }))
+                  setOpen(false)
+                }}
+              >
+                <span className="fabric-name">{f.short}</span>
+                <span className="fabric-meta">{meta(f)}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </Section>
   )
